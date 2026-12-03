@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """Write what carla_canvas does not send about a map: its signal heads and parked vehicles.
 
 The OmniDreams backend's rasters draw every signal head and every parked vehicle

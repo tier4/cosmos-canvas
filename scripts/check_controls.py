@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """Draw Cosmos3's controls for one pose on a CARLA map, without CARLA or the model.
 
     check_controls.py <map.xodr> <out dir> [x y yaw_deg]

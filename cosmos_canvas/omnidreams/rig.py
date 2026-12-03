@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """The camera the model generates, and how its frames reach a CARLA camera.
 
 The model generates one camera, mounted on the vehicle's ``base_link`` (the

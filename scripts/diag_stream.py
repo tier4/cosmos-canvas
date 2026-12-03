@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """Where the stream's inputs differ from the CLI's batch inputs for the same request.
 
     diag_stream.py <checkpoint> <reference request.json> <out dir>

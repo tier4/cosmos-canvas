@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """The package's former name: ``renderer.backend: cosmos3_canvas:Cosmos3Renderer`` keeps working.
 
 New configurations name ``cosmos_canvas.sim_auto:Cosmos3Renderer``.

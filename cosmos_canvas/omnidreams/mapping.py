@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """Map helpers shared by the rasters, in the renderer's frame (carla_canvas
 ``right_handed``: CARLA with y negated, OpenDRIVE's and roadgen's frame).
 

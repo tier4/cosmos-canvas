@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """Write a ClipGT scene's camera as the OmniDreams renderer's f-theta camera, at the generated size.
 
 NVIDIA's public OmniDreams checkpoint generates ``camera_front_wide_120fov``, an f-theta

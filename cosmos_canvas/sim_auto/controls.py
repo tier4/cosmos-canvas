@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """Cosmos3-Nano-Sim-Auto's controls, drawn frame by frame from a live scene.
 
 The model is conditioned on two control streams, both rendered by the cookbook's

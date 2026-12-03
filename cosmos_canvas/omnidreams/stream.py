@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """OmniDreams through FlashDreams, in this process, one chunk at a time.
 
 FlashDreams' OmniDreams pipeline (``integrations_v2/omnidreams``) is driven

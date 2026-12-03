@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """Cosmos3-Nano-Sim-Auto as a carla_canvas renderer: CARLA's cameras and LiDAR from the world model.
 
 carla_canvas (https://github.com/hakuturu583/carla_canvas) swaps CARLA's sensor

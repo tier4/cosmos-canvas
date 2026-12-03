@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """The HD-map raster of NVIDIA's public OmniDreams, drawn by FlashDreams' ludus.
 
 NVIDIA's public checkpoint (FlashDreams' ``omnidreams`` configuration) takes an

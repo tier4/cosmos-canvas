@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """Stream a pre-rendered scene through Cosmos3Stream, chunk by chunk, and compare with the CLI's batch output.
 
     check_stream.py <checkpoint> <control.mp4> <lidar_control.safetensors> <caption> <reference dir> <out dir>

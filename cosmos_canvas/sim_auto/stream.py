@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """Cosmos3-Nano-Sim-Auto one chunk at a time, with the controls handed over per chunk.
 
 cosmos_framework's causal multiview inference reads every control from files
