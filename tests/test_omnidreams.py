@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
 # SPDX-License-Identifier: Apache-2.0
 """The OmniDreams backend without a GPU: camera geometry, chunk timing, the renderer's chain.
 

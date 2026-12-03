@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """GeneratedLens: the F-theta lens of the generated frames, and the cameras it refuses."""
 
 from __future__ import annotations

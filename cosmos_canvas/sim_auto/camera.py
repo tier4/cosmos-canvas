@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """Print a Hyperion camera as cosmos3 generates it: an autoware_carla_scenario ``driver.cameras`` entry.
 
     python -m cosmos_canvas.sim_auto.camera camera_front_wide_120fov [--resolution 480] [--format yaml|json]

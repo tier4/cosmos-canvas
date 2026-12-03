@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """OmniDreams (Cosmos 2.5) as a carla_canvas backend.
 
 ``renderer.backend: cosmos_canvas.omnidreams:OmniDreamsRenderer``.

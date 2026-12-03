@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """A sweep drawn from one LiDAR pose, read from where the LiDAR turns out to be."""
 
 from __future__ import annotations

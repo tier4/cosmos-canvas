@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
 # SPDX-License-Identifier: Apache-2.0
 """The Transfer-Auto first-image path without a GPU: the f-theta lens inverted, one lens
 resampled into another, and the WSM capture's frame times, poses, boxes and request

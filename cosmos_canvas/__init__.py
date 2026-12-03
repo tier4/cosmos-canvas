@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """Cosmos world models as carla_canvas renderers.
 
 Two backends, each run in the environment its model needs:

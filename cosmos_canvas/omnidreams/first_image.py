@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """The first image of an OmniDreams rollout, made by NVIDIA's public Cosmos3-Nano-Transfer-Auto.
 
 OmniDreams continues an image of the scene's start, which CARLA does not have in the

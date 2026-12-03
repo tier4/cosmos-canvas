@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
 # SPDX-License-Identifier: Apache-2.0
 """The ludus raster path without a GPU: the f-theta lens, a CARLA camera looking through
 an f-theta frame, the ClipGT map ludus reads, the boxes it is handed, and the renderer

@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """From the model's outputs to what CARLA's sensors measure.
 
 Cameras: the model draws each Hyperion 8 camera through its F-theta lens, as

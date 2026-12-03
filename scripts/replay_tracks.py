@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """Drive the OmniDreams backend through carla_canvas' renderer interface from a recorded run, without CARLA.
 
 A run's road users are replayed tick by tick as carla_canvas snapshots (a

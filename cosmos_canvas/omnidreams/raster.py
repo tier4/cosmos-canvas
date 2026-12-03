@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
+# SPDX-License-Identifier: Apache-2.0
+
 """The HD-map raster a checkpoint is conditioned on: how the renderer draws it.
 
 A checkpoint takes the raster it was trained on, so the raster is named in the

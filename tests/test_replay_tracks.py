@@ -1,3 +1,4 @@
+# SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
 # SPDX-License-Identifier: Apache-2.0
 """scripts/replay_tracks.py: a recording is replayed at its own rate, and the camera's
 frames are written at the generated frames' rate whatever that rate is."""
