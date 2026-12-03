@@ -49,7 +49,7 @@ def test_homography_of_a_camera_to_itself_is_identity():
 
 # a front-wide pinhole on base_link, looking forward (OpenCV axes -> FLU)
 CAMERA = {"width": 640, "height": 352, "intrinsic": [[230.0, 0, 320], [0, 277.0, 176], [0, 0, 1]],
-          "cam_to_ego": {"translation": [1.3, 0.0, 1.9], "rotation_wxyz": [0.5, -0.5, 0.5, -0.5]}}
+          "cam_to_ego": {"translation": [1.5, 0.0, 1.5], "rotation_wxyz": [0.5, -0.5, 0.5, -0.5]}}
 
 
 class BoxRaster:
@@ -133,7 +133,7 @@ def _scene(t: float, car_ahead_m: float):
     ego = Transform((10.0 * t, 0.0, 0.0), (0.0, 0.0, 0.0))          # 10 m/s along x
     s.states = {1: ActorState(ego),
                 2: ActorState(Transform((10.0 * t + car_ahead_m, 0.0, 0.0), (0.0, 0.0, 0.0))),
-                3: ActorState(Transform((10.0 * t + 0.1, 0.0, 1.9), (0.0, 0.0, 0.0)))}
+                3: ActorState(Transform((10.0 * t + 0.3, 0.0, 1.5), (0.0, 0.0, 0.0)))}
     return s
 
 
@@ -201,7 +201,7 @@ def _turning_scene(t: float, yaw_deg: float):
     s.elapsed_seconds = t
     s.states = {1: ActorState(Transform((0.0, 0.0, 0.0), (0.0, yaw_deg, 0.0))),
                 2: ActorState(Transform((15.0, 0.0, 0.0), (0.0, 0.0, 0.0))),
-                3: ActorState(Transform((0.1, 0.0, 1.9), (0.0, yaw_deg, 0.0)))}
+                3: ActorState(Transform((0.3, 0.0, 1.5), (0.0, yaw_deg, 0.0)))}
     return s
 
 
@@ -233,7 +233,7 @@ def test_a_camera_looking_away_from_the_generated_view_gets_black(renderer):
     renderer.load_world(WorldInfo("Carla/Maps/Town10HD_Opt", 1, {}, base_dir=renderer.test_dir,
                                   opendrive="<OpenDRIVE/>"))
     scene = _scene(0.0, 15.0)
-    rear = PinholeCamera(512, 256, 62.0, Transform((-0.5, 0.0, 1.9), (0.0, 180.0, 0.0)))
+    rear = PinholeCamera(512, 256, 62.0, Transform((-0.5, 0.0, 1.5), (0.0, 180.0, 0.0)))
     frame = renderer.render_camera(CameraView(camera=rear, scene=scene, outputs=frozenset({"rgb"}),
                                               sensor_id=3, frame=renderer.coordinate_frame)).rgb
     assert frame.max() == 0
@@ -313,7 +313,7 @@ def test_without_reprojection_a_camera_gets_the_generated_frame_itself(renderer)
     renderer.load_world(WorldInfo("Carla/Maps/Town10HD_Opt", 1, {}, base_dir=renderer.test_dir,
                                   opendrive="<OpenDRIVE/>"))
     scene = _scene(0.0, 15.0)
-    rear = PinholeCamera(512, 256, 62.0, Transform((-0.5, 0.0, 1.9), (0.0, 180.0, 0.0)))
+    rear = PinholeCamera(512, 256, 62.0, Transform((-0.5, 0.0, 1.5), (0.0, 180.0, 0.0)))
     frame = renderer.render_camera(CameraView(camera=rear, scene=scene, outputs=frozenset({"rgb"}),
                                               sensor_id=3, frame=renderer.coordinate_frame)).rgb
     generated = renderer._rollout.frames[0]

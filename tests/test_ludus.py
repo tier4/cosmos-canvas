@@ -24,7 +24,7 @@ from cosmos_canvas.omnidreams.rig import FTheta, GeneratedCamera, look_through, 
 FTHETA_CAMERA = {"width": 640, "height": 352,
                  "ftheta": {"principal_point": [320.0, 176.0], "fw_poly": [0.0, 300.0], "max_ray_angle": 1.0,
                             "linear_cde": [1.0, 0.0, 0.0]},
-                 "cam_to_ego": {"translation": [1.3, 0.0, 1.9], "rotation_wxyz": [0.5, -0.5, 0.5, -0.5]}}
+                 "cam_to_ego": {"translation": [1.5, 0.0, 1.5], "rotation_wxyz": [0.5, -0.5, 0.5, -0.5]}}
 
 
 def _camera(tmp_path, doc=FTHETA_CAMERA) -> GeneratedCamera:
@@ -227,7 +227,7 @@ def test_ludus_draws_each_chunk_with_the_actors_at_the_frames_times(ludus_render
     (cls, box_poses, lwh), = boxes                                        # the car ahead, also at 10 m/s
     assert cls == "car" and np.allclose(lwh, (4.6, 2.0, 1.5)) and len(box_poses) == 8
     gap = box_poses[:, 0, 3] - poses[:, 0, 3]                             # car centre - camera
-    np.testing.assert_allclose(gap, 15.0 - (1.3 - 2.45 / 2), atol=1e-6)
+    np.testing.assert_allclose(gap, 15.0 - (1.5 - 2.45 / 2), atol=1e-6)
     centre = frames[-1][96:160, 192:320]
     assert centre.min() > 0                                               # the CARLA camera sees the f-theta frame
 
