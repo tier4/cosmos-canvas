@@ -95,6 +95,51 @@ def default_ftheta(camera_key: str):
     return camera
 
 
+#: RDS-HQ layers whose polylines are cut where they run inside an intersection
+INTERSECTION_CUT_LAYERS = ("lanelines", "road_boundaries")
+
+
+def cut_inside_intersections(input_root: str | Path, clip: str, areas: list[np.ndarray]) -> dict[str, tuple[int, int]]:
+    """Rewrite the RDS-HQ clip's lane lines and road boundaries without the stretches that run
+    inside an intersection (``areas``: (N, 2) outlines, roadgen's ClipGT intersection areas).
+
+    roadgen writes the lines of every connecting road of a junction, which an HD map leaves
+    out (nothing is painted there), and the WSM control would draw each turning path across
+    the intersection; lines along an area's edge, such as a corner's curb, stay
+    (``mapping.runs_outside``), as in the OmniDreams backend's raster. Returns each layer's
+    polyline count before and after.
+    """
+    import io
+    import json
+    import tarfile
+
+    from ..omnidreams.mapping import runs_outside
+
+    boxes = [(a[:, 0].min(), a[:, 1].min(), a[:, 0].max(), a[:, 1].max()) for a in areas]
+    counts = {}
+    for layer in INTERSECTION_CUT_LAYERS:
+        path = Path(input_root) / f"3d_{layer}" / f"{clip}.tar"
+        if not path.exists() or not areas:
+            continue
+        with tarfile.open(path) as tar:
+            (member,) = [m for m in tar.getmembers() if m.isfile()]
+            doc = json.load(tar.extractfile(member))
+        labels = []
+        for label in doc.get("labels", []):
+            polyline = label["labelData"]["shape3d"]["polyline3d"]
+            vertices = np.asarray(polyline["vertices"], np.float64)
+            for run in (runs_outside(vertices, areas, boxes=boxes) if len(vertices) >= 2 else [vertices]):
+                labels.append({**label, "labelData": {**label["labelData"], "shape3d": {
+                    **label["labelData"]["shape3d"], "polyline3d": {**polyline, "vertices": run.tolist()}}}})
+        counts[layer] = (len(doc.get("labels", [])), len(labels))
+        data = json.dumps({**doc, "labels": labels}).encode()
+        info = tarfile.TarInfo(member.name)
+        info.size = len(data)
+        with tarfile.open(path, "w") as tar:
+            tar.addfile(info, io.BytesIO(data))
+    return counts
+
+
 def wsm_config(input_root: str | Path):
     """The CLI's effective configuration (conf/render.yaml, version v4)."""
     from hydra import compose, initialize_config_dir
