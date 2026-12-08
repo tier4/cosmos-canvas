@@ -65,7 +65,7 @@ import numpy as np
 from carla_canvas import CameraFrame, CameraView, Renderer, WorldInfo
 from carla_canvas.geometry import Transform, to_frame
 
-from ..trajectory import Track
+from ..trajectory import Track, poses_at
 from .raster import Chunk, make_raster, road_user_class
 from .rig import GeneratedCamera, LookThrough, base_link, centre_crop
 from .stream import FPS, chunk_of_frame
@@ -283,9 +283,11 @@ class OmniDreamsRenderer(Renderer):
         limits what it draws decides per frame)."""
         times = [rollout.t0 + f / self.fps for f in frames]
         base_links = np.stack([self._base_link(rollout, t) for t in times])
+        actors = list(rollout.actors.values())
+        every = np.stack([poses_at([track for track, _, _ in actors], t) for t in times], axis=1) if actors \
+            else np.zeros((0, len(times), 4, 4))                    # (actor, frame, 4, 4)
         boxes = []
-        for track, lwh, cls in rollout.actors.values():
-            poses = np.stack([track.at(t) for t in times])
+        for (_, lwh, cls), poses in zip(actors, every):
             if np.hypot(*(poses[:, :2, 3] - base_links[:, :2, 3]).T).min() <= self.max_distance:
                 boxes.append((cls, poses, lwh))
         return Chunk(times_us=[round(f / self.fps * 1e6) for f in frames], base_links=base_links,

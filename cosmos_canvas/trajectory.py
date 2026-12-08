@@ -13,6 +13,7 @@ With a single tick, at the linear velocity the simulator reported with it
 from __future__ import annotations
 
 from collections import deque
+from collections.abc import Sequence
 
 import numpy as np
 from scipy.spatial.transform import Rotation, Slerp
@@ -24,9 +25,12 @@ class Track:
     def __init__(self, maxlen: int = 8):
         self.samples: deque[tuple[float, np.ndarray]] = deque(maxlen=maxlen)
         self.velocity: np.ndarray | None = None  # world-frame m/s at the latest sample
+        #: the last two ticks' body-frame motion, (rotation vector, translation), for poses_at
+        self._screw_motion: tuple[np.ndarray, np.ndarray] | None = None
 
     def add(self, t: float, pose: np.ndarray, velocity: np.ndarray | None = None) -> None:
         self.velocity = None if velocity is None else np.asarray(velocity, np.float64)
+        self._screw_motion = None
         if self.samples and t <= self.samples[-1][0] + 1e-9:
             self.samples[-1] = (t, np.asarray(pose, np.float64))  # same tick again
             return
@@ -68,3 +72,34 @@ def _screw(a: np.ndarray, b: np.ndarray, f: float) -> np.ndarray:
     step[:3, :3] = Rotation.from_rotvec(Rotation.from_matrix(delta[:3, :3]).as_rotvec() * f).as_matrix()
     step[:3, 3] = delta[:3, 3] * f
     return a @ step
+
+
+def poses_at(tracks: Sequence[Track], t: float) -> np.ndarray:
+    """``(N, 4, 4)``: every track's :meth:`Track.at` *t*, worked together.
+
+    A chunk's frames lie past the last tick, where each road user is extrapolated
+    (:func:`_screw`). Done one track at a time, that is several scipy calls per road
+    user and frame; here the last two ticks' motion is found once per tick and
+    track, and every track's pose at *t* comes from one batched rotation. Tracks
+    not being extrapolated (one tick, or *t* before the last tick) take
+    :meth:`Track.at`.
+    """
+    out = np.empty((len(tracks), 4, 4))
+    ahead = [i for i, track in enumerate(tracks) if len(track.samples) >= 2 and t >= track.samples[-1][0]]
+    for i in set(range(len(tracks))) - set(ahead):
+        out[i] = tracks[i].at(t)
+    if not ahead:
+        return out
+    stale = [tracks[i] for i in ahead if tracks[i]._screw_motion is None]
+    if stale:
+        delta = np.linalg.inv(np.stack([tr.samples[-2][1] for tr in stale])) @ np.stack([tr.samples[-1][1] for tr in stale])
+        rotvecs = Rotation.from_matrix(delta[:, :3, :3]).as_rotvec()
+        for tr, rotvec, d in zip(stale, rotvecs, delta):
+            tr._screw_motion = (rotvec, d[:3, 3].copy())
+    f = np.array([(t - tracks[i].samples[-2][0]) / (tracks[i].samples[-1][0] - tracks[i].samples[-2][0]) for i in ahead])
+    step = np.zeros((len(ahead), 4, 4))
+    step[:, :3, :3] = Rotation.from_rotvec(np.stack([tracks[i]._screw_motion[0] for i in ahead]) * f[:, None]).as_matrix()
+    step[:, :3, 3] = np.stack([tracks[i]._screw_motion[1] for i in ahead]) * f[:, None]
+    step[:, 3, 3] = 1.0
+    out[ahead] = np.stack([tracks[i].samples[-2][1] for i in ahead]) @ step
+    return out

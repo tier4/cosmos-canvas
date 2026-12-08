@@ -82,7 +82,7 @@ from carla_canvas.renderer import LidarView, RayHits
 from .controls import (HYPERION_CAMERAS, Box, LidarControl, WsmCamera, camera_pose_cv, cut_inside_intersections,
                        default_ftheta, lidar_control_frames)
 from .sensors import GENERATED_SIZE, NOMINAL_FOV, GeneratedLens
-from ..trajectory import Track
+from ..trajectory import Track, poses_at
 
 log = logging.getLogger("cosmos_canvas.sim_auto")
 
@@ -378,7 +378,9 @@ class Cosmos3Renderer(Renderer):
         return 0 if sweep == 0 else math.ceil(sweep / 4)
 
     def _boxes(self, rollout: _Rollout, t: float) -> list[Box]:
-        return [Box(str(actor_id), kind, lwh, track.at(t)) for actor_id, (track, lwh, kind) in rollout.actors.items()]
+        actors = list(rollout.actors.items())
+        poses = poses_at([track for _, (track, _, _) in actors], t)
+        return [Box(str(actor_id), kind, lwh, pose) for (actor_id, (_, lwh, kind)), pose in zip(actors, poses)]
 
     def _camera_pose(self, rollout: _Rollout, key: str, t: float) -> np.ndarray:
         ids = [i for i, k in rollout.camera_keys.items() if k == key]
