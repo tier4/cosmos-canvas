@@ -43,3 +43,22 @@ def test_a_lidar_that_moved_on_adds_the_drawn_origins_offset_along_the_ray() -> 
     rays = np.array([[1.0, 0.0, 0.0], [-1.0, 0.0, 0.0]])
     _, offset = _from_drawn_pose(_pose(0.0, (0.5, 0, 0)), _pose(0.0, (0.0, 0, 0)), rays)
     np.testing.assert_allclose(offset, [-0.5, 0.5])
+
+
+def test_only_the_boxes_the_lidar_can_reach_are_sampled() -> None:
+    """A box counts when some point of it (half diagonal, plus the sampled points' radius)
+    may come within the range during the sweep (the LiDAR moving from start to end)."""
+    from cosmos_canvas.sim_auto.controls import Box, boxes_in_reach
+
+    lwh = np.array([4.0, 2.0, 1.5])
+    half_diagonal = 0.5 * float(np.linalg.norm(lwh))
+
+    def box(name: str, x: float) -> Box:
+        return Box(name, "Car", lwh, _pose(0.0, (x, 0.0, 0.0)))
+
+    start, end = _pose(0.0, (0.0, 0.0, 0.0)), _pose(0.0, (2.0, 0.0, 0.0))
+    edge = 100.0 + 2.0 + 0.05 + half_diagonal           # range + motion + radius + half diagonal
+    boxes = [box("near", 30.0), box("behind", -edge + 0.5), box("just in", edge - 0.005), box("out", edge + 0.02),
+             box("far", 300.0)]
+    assert [b.track_id for b in boxes_in_reach(boxes, start, end, 100.0)] == ["near", "behind", "just in"]
+    assert [b.track_id for b in boxes_in_reach(boxes, start, start, 100.0)] == ["near"]   # the LiDAR standing still

@@ -268,10 +268,12 @@ class LidarControl:
         """(128, 1800) float32 metres, 0: nothing (``save_control``'s pooling of the 3600 columns)."""
         import torch
         from cosmos_auto.lidar.hdmap_points import bbox_points_for_frames
+        from cosmos_auto.lidar.rangemap import DEFAULT_MAX_RANGE_M
         from cosmos_auto.lidar.render import render_hdmap_range_map_for_sweep
 
         centre = torch.as_tensor(lidar_to_world_start[:3, 3], dtype=torch.float32, device=self.device)
         near = self.static[(self.static[:, :2] - centre[:2]).norm(dim=1) < self.crop_radius]
+        boxes = boxes_in_reach(boxes, lidar_to_world_start, lidar_to_world_end, DEFAULT_MAX_RANGE_M)
         box_points = bbox_points_for_frames({"000000.all_object_info.json": objects_dict(boxes)}, [0])[0]
         points = torch.cat([near, torch.as_tensor(box_points, dtype=torch.float32, device=self.device).reshape(-1, 3)])
         ranges = render_hdmap_range_map_for_sweep(self.model, points, lidar_to_world_start, lidar_to_world_end)
@@ -280,6 +282,24 @@ class LidarControl:
         groups = ranges.reshape(ranges.shape[0], 1800, ranges.shape[1] // 1800)
         nearest = np.where(groups > 0, groups, np.inf).min(axis=-1)
         return np.where(np.isfinite(nearest), nearest, 0.0).astype(np.float32)
+
+
+def boxes_in_reach(boxes: list[Box], lidar_to_world_start: np.ndarray, lidar_to_world_end: np.ndarray,
+                   max_range: float, point_radius: float = 0.05) -> list[Box]:
+    """The boxes with a point the LiDAR could return during the sweep, in their order.
+
+    The cookbook samples points over every box's edges (``bbox_points_for_frames``:
+    cylinders of ``point_radius`` around them, 2 cm apart, about 30,000 points for a car),
+    and its range map drops the points at or past ``max_range`` from the LiDAR. A box whose
+    centre is farther from where the LiDAR starts the sweep than ``max_range``, plus its
+    half diagonal, the points' radius and how far the LiDAR moves in the sweep, has none
+    within reach: leaving it out changes no range, and saves its sampling (CPU) and its
+    points in the range map (GPU).
+    """
+    start, end = np.asarray(lidar_to_world_start)[:3, 3], np.asarray(lidar_to_world_end)[:3, 3]
+    reach = max_range + float(np.linalg.norm(end - start)) + point_radius + 0.01   # 1 cm for float32
+    return [box for box in boxes
+            if np.linalg.norm(np.asarray(box.box_to_world)[:3, 3] - start) - 0.5 * np.linalg.norm(box.lwh) < reach]
 
 
 def lidar_control_frames(ranges: np.ndarray) -> np.ndarray:
