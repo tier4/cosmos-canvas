@@ -67,7 +67,7 @@ from carla_canvas.geometry import Transform, to_frame
 
 from ..trajectory import Track
 from .raster import Chunk, make_raster, road_user_class
-from .rig import GeneratedCamera, base_link, centre_crop, look_through
+from .rig import GeneratedCamera, LookThrough, base_link, centre_crop
 from .stream import FPS, chunk_of_frame
 
 log = logging.getLogger("cosmos_canvas.omnidreams")
@@ -121,6 +121,7 @@ class OmniDreamsRenderer(Renderer):
         self._stream = None
         self._rollout: _Rollout | None = None
         self._refused: set[int] = set()   # cameras on another vehicle, warned about once
+        self._looks: dict[int, LookThrough] = {}   # CARLA camera -> its view of the generated frames
         self._record: Path | None = None
         self._lock = threading.RLock()
         self.timings: list[dict[str, float]] = []
@@ -141,6 +142,7 @@ class OmniDreamsRenderer(Renderer):
                 self._map_key = None
                 self._camera_key = camera_key
             self._camera = camera
+            self._looks.clear()
             self._first_image = self._load_first_image(world.resolve(o["first_image"]))
             if o.get("record_dir"):
                 self._record = world.resolve(o["record_dir"])
@@ -172,13 +174,20 @@ class OmniDreamsRenderer(Renderer):
             # extrapolated then (a chunk's later frames); turn it into where the camera is
             drawn = rollout.drawn_at[frame_index]
             actual = np.linalg.inv(view.world_to_camera_cv())
-            return CameraFrame(rgb=look_through(generated, self._camera, drawn, cam.intrinsics(), actual,
-                                                cam.width, cam.height))
+            return CameraFrame(rgb=self._look(view.sensor_id, cam)(generated, drawn, actual))
 
     def close(self) -> None:
         with self._lock:
             self._rollout = None
             self._stream = None
+
+    def _look(self, sensor_id: int, cam) -> LookThrough:
+        """The CARLA camera's view of the generated frames (its pixels' rays, built once)."""
+        K = cam.intrinsics()
+        look = self._looks.get(sensor_id)
+        if look is None or not look.matches(K, cam.width, cam.height):
+            look = self._looks[sensor_id] = LookThrough(self._camera, K, cam.width, cam.height)
+        return look
 
     # -- setup (overridable for tests) ----------------------------------------------
 
