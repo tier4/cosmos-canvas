@@ -227,3 +227,18 @@ def test_an_actor_is_not_placed_at_or_after_the_tick_it_is_gone(tmp_path) -> Non
     assert poses.at(0.1, "actor", "7") is None
     assert poses.at(0.15, "actor", "8") is None                  # not before the tick it appears
     assert poses.at(0.2, "actor", "8")[0] == 5.0 and abs(poses.at(0.25, "actor", "8")[0] - 5.5) < 1e-9
+
+
+def test_a_frame_time_finds_the_tick_written_at_it(tmp_path) -> None:
+    from cosmos_canvas.sim_auto.record import Poses
+
+    recorder = Recorder(tmp_path, ["camera_front_wide_120fov"], (48, 80))
+    recorder.new_rollout()
+    for k, actors in enumerate([{"7": 1.0}, {"7": 2.0}, {"8": 5.0}, {"8": 6.0}]):  # ticks at 30 Hz
+        recorder.poses(k / 30, {"ego": {"id": 1, "type_id": "vehicle.x", "pose": [0, 0, 0, 0, 0, 0]}, "cameras": {},
+                                "actors": {a: {"type_id": "vehicle.x", "pose": [x, 0, 0, 0, 0, 0]}
+                                           for a, x in actors.items()}})
+    poses = Poses(recorder.dir / "poses.jsonl")
+    assert poses.at(2 / 30, "actor", "7") is None            # gone at frame 2's tick
+    assert poses.at(2 / 30, "actor", "8")[0] == 5.0          # there from it
+

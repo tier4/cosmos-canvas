@@ -164,6 +164,7 @@ class Poses:
     def at(self, t: float, kind: str, key: str = "") -> list[float] | None:
         """The pose at ``t``, interpolated between the ticks around it; ``None`` where the thing
         was not there at the tick before (gone, or not there yet)."""
+        t = round(float(t), 6)  # as Recorder.poses writes the ticks' times: a frame at a tick finds it
         i = int(np.searchsorted(self.times, t, side="right"))  # ticks[i - 1] <= t < ticks[i]
         if i == 0:
             return self._get(self.ticks[0], kind, key)  # before the first tick: as at it
