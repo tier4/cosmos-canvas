@@ -179,3 +179,32 @@ def test_a_camera_destroyed_mid_run_is_left_out_of_the_poses(tmp_path) -> None:
     renderer._recorder.flush()
     ticks = [json.loads(line) for line in (renderer._recorder.dir / "poses.jsonl").read_text().splitlines()]
     assert list(ticks[0]["cameras"]) == ["camera_front_wide_120fov"] and ticks[1]["cameras"] == {}
+
+
+def test_a_rollout_that_cannot_be_set_up_is_skipped_not_written_into_the_last_one(tmp_path, monkeypatch) -> None:
+    from pathlib import Path
+
+    pose = {"ego": {"id": 1, "type_id": "vehicle.x", "pose": [0, 0, 0, 0, 0, 0]}, "actors": {}, "cameras": {}}
+    recorder = Recorder(tmp_path, ["camera_front_wide_120fov"], (48, 80))
+    recorder.new_rollout({"map": "a"})
+    recorder.poses(0.0, pose)
+    first = recorder.dir
+    mkdir = Path.mkdir
+
+    def full(self, *args, **kwargs):
+        if self.name.startswith("rollout_"):
+            raise OSError(28, "No space left on device")
+        return mkdir(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "mkdir", full)
+    recorder.new_rollout({"map": "b"})        # does not raise
+    recorder.poses(0.0, pose)
+    recorder.put("rgb", range(0, 1), np.zeros((1, 1, 48, 80, 3), np.uint8))
+    recorder.flush()
+    assert (first / "poses.jsonl").read_text().count("\n") == 1   # nothing of the second rollout in the first
+    assert sorted(p.name for p in first.iterdir()) == ["meta.json", "poses.jsonl"]
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    recorder.new_rollout()                     # the next one records again
+    recorder.poses(0.0, pose)
+    assert recorder.dir.name == "rollout_001" and (recorder.dir / "poses.jsonl").exists()
+
