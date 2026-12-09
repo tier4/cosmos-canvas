@@ -331,3 +331,23 @@ def test_a_phase_is_labelled_with_a_font_that_has_no_text_box(monkeypatch) -> No
     monkeypatch.setattr(ImageFont.FreeTypeFont, "getsize", lambda self, text: (6 * len(text), 11), raising=False)
     out = frame_phase(np.zeros((200, 400, 3), np.uint8), 1.0, [(0.0, "warm-up")])
     assert tuple(out[199, 0]) == PHASE_COLORS[0]
+
+
+def test_a_record_dir_that_cannot_be_made_leaves_the_renderer_running(tmp_path, monkeypatch) -> None:
+    from pathlib import Path
+
+    root = tmp_path / "record"
+    mkdir = Path.mkdir
+
+    def full(self, *args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    monkeypatch.setattr(Path, "mkdir", full)
+    recorder = Recorder(root, ["camera_front_wide_120fov"], (48, 80))   # does not raise
+    recorder.new_rollout()
+    recorder.put("rgb", range(0, 1), np.zeros((1, 1, 48, 80, 3), np.uint8))
+    recorder.close()
+    assert recorder.dir is None and not root.exists()
+    monkeypatch.setattr(Path, "mkdir", mkdir)
+    recorder.new_rollout()                     # recorded once the disk has room again
+    assert recorder.dir == root / "rollout_000"

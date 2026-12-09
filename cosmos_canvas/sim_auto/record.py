@@ -52,8 +52,7 @@ class Recorder:
     """Writes one rollout's frames under ``root/rollout_<n>`` (see the module docstring)."""
 
     def __init__(self, root: str | Path, cameras: Sequence[str], size_hw: tuple[int, int]) -> None:
-        self.root = Path(root)
-        self.root.mkdir(parents=True, exist_ok=True)
+        self.root = Path(root)  # made by the first new_rollout
         self.cameras = list(cameras)
         self.size_hw = size_hw
         self.rollouts = 0  # the next rollout number to try
@@ -69,6 +68,7 @@ class Recorder:
         be set up (a full disk, say), the rollout is not recorded, and generating goes on."""
         self.dir, self._skipping = None, False
         try:
+            self.root.mkdir(parents=True, exist_ok=True)
             while True:
                 directory = self.root / f"rollout_{self.rollouts:03d}"
                 try:
