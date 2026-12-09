@@ -46,3 +46,18 @@ def test_controls_at_the_generated_size_pass_through() -> None:
     frames = torch.randint(0, 256, (2, 480, 832, 4), dtype=torch.uint8)
     out = shrink_controls(frames, (480, 832))
     assert torch.equal(out, frames[..., :3])
+
+
+def test_chunk_one_takes_no_controls_of_its_own() -> None:
+    """Chunk 1's controls come with chunk 0's (lookahead); any other chunk needs its own."""
+    from cosmos_canvas.sim_auto.flashdreams_stream import FlashDreamsStream
+
+    stream = FlashDreamsStream.__new__(FlashDreamsStream)  # no model: the checks come first
+    stream._reset_state()
+    frames = torch.zeros((1, 12, 480, 832, 3), dtype=torch.uint8)
+    stream.next_chunk = 1
+    with pytest.raises(ValueError, match="chunk 1"):
+        stream.step(frames)
+    stream.next_chunk = 2
+    with pytest.raises(ValueError, match="chunk 1"):
+        stream.step(None)

@@ -210,6 +210,9 @@ class FlashDreamsStream:
         frames = chunk_camera_frames(k)
         if (k == 0) != (next_camera_controls is not None):
             raise ValueError("chunk 0, and only chunk 0, takes next_camera_controls (FlashDreamsStream.lookahead)")
+        if (k == 1) != (camera_controls is None):
+            raise ValueError("chunk 1's camera controls come with chunk 0 (next_camera_controls): chunk 1, "
+                             "and only chunk 1, takes None")
         timing: dict[str, float] = {}
         sync = torch.cuda.synchronize
         t0 = time.perf_counter()
@@ -218,7 +221,7 @@ class FlashDreamsStream:
             self._put(chunk_camera_frames(1), next_camera_controls)
         elif k > 1:
             self._put(frames, camera_controls)
-        # chunk 1's came with chunk 0 and went into the prefill: its camera_controls may be None
+        # chunk 1's came with chunk 0 and went into the prefill: its camera_controls are None
         if self._rollout is None:
             self._build()  # the prefill encodes chunks 0 and 1's controls
         sync()
