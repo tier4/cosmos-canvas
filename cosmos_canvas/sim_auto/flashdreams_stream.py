@@ -8,8 +8,9 @@ runtime for the model, about 3x faster than cosmos-framework's rolling sampler
 at 6-7 cameras on one RTX PRO 6000. Its ``ChunkRollout`` already takes the
 camera controls a chunk at a time from a provider (``RenderedControls``), so
 this stream hands it the WSM control frames the renderer draws (controls.py),
-shrunk to the generated size the way FlashDreams' own map renderer feeds them,
-and decodes each chunk with its streaming TAEHV decoder.
+resized and center-cropped to the generated size as the framework engine does
+(:func:`shrink_controls`), and decodes each chunk with its streaming TAEHV
+decoder.
 
 Same interface and chunk clock as :class:`cosmos_canvas.sim_auto.stream.Cosmos3Stream`:
 chunk 0 is camera frame 0, chunk k >= 1 camera frames 12k-11 .. 12k at 30 fps.
@@ -27,6 +28,7 @@ Differences:
 
 from __future__ import annotations
 
+import math
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -43,15 +45,26 @@ UNBOUNDED_CHUNKS = 1 << 40
 def shrink_controls(frames: torch.Tensor, size_hw: tuple[int, int]) -> torch.Tensor:
     """``[N, H, W, 3]`` uint8 control frames -> ``[N, h, w, 3]`` uint8.
 
-    Bilinear without antialiasing, as FlashDreams' map renderer shrinks its own
-    drawings (``ludus_controls._shrunk``): what the model is fed there.
+    Resized keeping the aspect ratio and center-cropped, with the framework
+    engine's sizes and offsets (cosmos-framework's ``_resize_and_center_crop``):
+    the generated frames' lens (``sensors.GeneratedLens``) is the control's,
+    resized and cropped that way. 1280x720 is not 832x480's aspect ratio, so
+    stretching would squeeze the image 2.5 % across.
+
+    The filter is FlashDreams' (``ludus_controls._shrunk``): bilinear without
+    antialiasing, what its own map renderer feeds the model.
     """
     height, width = size_hw
-    if tuple(frames.shape[1:3]) == (height, width):
+    src_h, src_w = frames.shape[1:3]
+    if (src_h, src_w) == (height, width):
         return frames[..., :3].contiguous()
+    scale = max(width / src_w, height / src_h)
+    resized_h, resized_w = math.ceil(scale * src_h), math.ceil(scale * src_w)
+    top, left = int(round((resized_h - height) / 2.0)), int(round((resized_w - width) / 2.0))
     planes = frames[..., :3].permute(0, 3, 1, 2).to(torch.float32)
-    smaller = F.interpolate(planes, size=(height, width), mode="bilinear", align_corners=False)
-    return smaller.round_().clamp_(0, 255).to(torch.uint8).permute(0, 2, 3, 1).contiguous()
+    resized = F.interpolate(planes, size=(resized_h, resized_w), mode="bilinear", align_corners=False)
+    cropped = resized[:, :, top:top + height, left:left + width]
+    return cropped.round_().clamp_(0, 255).to(torch.uint8).permute(0, 2, 3, 1).contiguous()
 
 
 class FlashDreamsStream:
@@ -188,8 +201,8 @@ class FlashDreamsStream:
         """Generate chunk :attr:`next_chunk`.
 
         ``camera_controls``: [V,F,H,W,3] uint8 WSM control frames of the chunk's
-        camera frames (F = 1 for chunk 0, else 12), at any size of the generated
-        aspect ratio (the renderer's are 1280x720); ``None`` at chunk 1, whose
+        camera frames (F = 1 for chunk 0, else 12), at any size (the renderer's
+        are 1280x720; :func:`shrink_controls` fits them); ``None`` at chunk 1, whose
         controls came with chunk 0. ``next_camera_controls``: the next chunk's,
         at chunk 0 only. ``lidar_controls`` is ignored (no LiDAR).
         """
