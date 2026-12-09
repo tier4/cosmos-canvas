@@ -368,6 +368,7 @@ class Cosmos3Renderer(Renderer):
         if t <= getattr(rollout, "posed_until", -math.inf):
             return  # this tick's already written (each sensor's reading tracks it again)
         rollout.posed_until = t  # type: ignore[attr-defined]
+
         def pose(transform) -> list[float]:
             return [round(float(v), 4) for v in (*transform.location, *transform.rotation)]
 

@@ -419,7 +419,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("rollout", type=Path, help="a rollout_<n> directory under record_dir")
     parser.add_argument("output", type=Path, help="the video to write (.mp4)")
-    parser.add_argument("--fps", type=float, default=30.0)
+    parser.add_argument("--fps", type=float, default=30.0, help="the video's frame rate (with --every 1)")
     parser.add_argument("--every", type=int, default=1, help="keep every n-th frame")
     parser.add_argument("--width", type=int, default=2496, help="scale the video to this width")
     parser.add_argument("--panels", default="generated,overlay",
@@ -438,9 +438,14 @@ def main(argv: Sequence[str] | None = None) -> None:
     from PIL import Image
 
     phases = parse_phases(args.phase)
+    meta_path = args.rollout / "meta.json"
+    meta = json.loads(meta_path.read_text()) if meta_path.exists() else {}
+    # a frame's time is the stream's (30 fps), whatever rate the video plays at
+    stream_fps = float(meta.get("fps", 30.0))
     mark_at = None
     if args.trajectory is not None:
-        meta = json.loads((args.rollout / "meta.json").read_text())
+        if not meta:
+            raise SystemExit(f"--trajectory needs {meta_path}: the cameras' lenses")
         poses, plans = Poses(args.rollout / "poses.jsonl"), Trajectories(args.trajectory)
 
         def mark_at(t: float):
@@ -459,11 +464,11 @@ def main(argv: Sequence[str] | None = None) -> None:
                             macro_block_size=8) as writer:
         for frame in frames[::args.every]:
             image = compose(args.rollout, frame, cameras, args.panels.split(","),
-                            mark=mark_at(frame / args.fps) if mark_at else None)
+                            mark=mark_at(frame / stream_fps) if mark_at else None)
             if image is None:
                 continue
             if phases:
-                image = frame_phase(image, frame / args.fps, phases)
+                image = frame_phase(image, frame / stream_fps, phases)
             scale = args.width / image.shape[1]
             size = (args.width, int(round(image.shape[0] * scale / 8)) * 8)
             writer.append_data(np.asarray(Image.fromarray(image).resize(size, Image.BILINEAR)))

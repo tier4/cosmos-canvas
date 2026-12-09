@@ -351,3 +351,36 @@ def test_a_record_dir_that_cannot_be_made_leaves_the_renderer_running(tmp_path, 
     monkeypatch.setattr(Path, "mkdir", mkdir)
     recorder.new_rollout()                     # recorded once the disk has room again
     assert recorder.dir == root / "rollout_000"
+
+
+def test_the_video_times_its_phases_by_the_stream_not_its_own_frame_rate(tmp_path, monkeypatch) -> None:
+    """``--fps`` sets how fast the video plays; frame 30 is still 1 s into the rollout."""
+    import json
+    import sys
+    import types
+
+    from cosmos_canvas.sim_auto import record
+
+    recorder = Recorder(tmp_path, ["camera_front_wide_120fov"], (48, 80))
+    recorder.new_rollout({"map": "Town10HD_Opt", "fps": 30.0, "cameras": {}})
+    recorder.put("rgb", range(30, 31), np.zeros((1, 1, 48, 80, 3), np.uint8))
+    recorder.close()
+
+    class Writer:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def append_data(self, image):
+            pass
+
+    v2 = types.SimpleNamespace(get_writer=lambda *a, **k: Writer())
+    monkeypatch.setitem(sys.modules, "imageio", types.SimpleNamespace(v2=v2))
+    monkeypatch.setitem(sys.modules, "imageio.v2", v2)
+    seen = []
+    monkeypatch.setattr(record, "frame_phase", lambda image, t, phases: seen.append(t) or image)
+    record.main([str(recorder.dir), str(tmp_path / "out.mp4"), "--fps", "10", "--phase", "0:a"])
+    assert seen == [1.0]
+    assert json.loads((recorder.dir / "meta.json").read_text())["fps"] == 30.0
