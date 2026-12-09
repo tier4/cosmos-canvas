@@ -253,7 +253,7 @@ class Cosmos3Renderer(Renderer):
 
     def close(self) -> None:
         if self._recorder is not None:
-            self._recorder.flush()
+            self._recorder.close()
         with self._lock:
             self._rollout = None
             self._stream = None

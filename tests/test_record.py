@@ -179,6 +179,8 @@ def test_a_camera_destroyed_mid_run_is_left_out_of_the_poses(tmp_path) -> None:
     renderer._recorder.flush()
     ticks = [json.loads(line) for line in (renderer._recorder.dir / "poses.jsonl").read_text().splitlines()]
     assert list(ticks[0]["cameras"]) == ["camera_front_wide_120fov"] and ticks[1]["cameras"] == {}
+    renderer.close()
+    assert renderer._recorder._thread is None  # the writer thread is stopped
 
 
 def test_a_rollout_that_cannot_be_set_up_is_skipped_not_written_into_the_last_one(tmp_path, monkeypatch) -> None:
@@ -250,3 +252,16 @@ def test_frames_past_99999_are_found(tmp_path) -> None:
                  "wsm_camera_front_wide_120fov_100000.jpg", "rgb_camera_front_tele_30fov_00003.jpg"):
         (tmp_path / name).write_bytes(b"")
     assert recorded_frames(tmp_path) == (["camera_front_tele_30fov", "camera_front_wide_120fov"], [3, 99999, 100000])
+
+
+def test_closing_stops_the_writer_and_a_later_frame_starts_it_again(tmp_path) -> None:
+    recorder = Recorder(tmp_path, ["camera_front_wide_120fov"], (48, 80))
+    recorder.new_rollout()
+    recorder.put("rgb", range(0, 1), np.zeros((1, 1, 48, 80, 3), np.uint8))
+    thread = recorder._thread
+    recorder.close()
+    assert not thread.is_alive() and (recorder.dir / "rgb_camera_front_wide_120fov_00000.jpg").exists()
+    recorder.put("rgb", range(1, 2), np.zeros((1, 1, 48, 80, 3), np.uint8))
+    recorder.close()
+    assert (recorder.dir / "rgb_camera_front_wide_120fov_00001.jpg").exists()
+

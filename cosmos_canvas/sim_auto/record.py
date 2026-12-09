@@ -60,8 +60,7 @@ class Recorder:
         self.dir: Path | None = None  # the current rollout's (new_rollout)
         self._skipping = False  # the current rollout could not be set up: not recorded
         self._queue: queue.Queue = queue.Queue(maxsize=64)
-        self._thread = threading.Thread(target=self._run, name="cosmos3-record", daemon=True)
-        self._thread.start()
+        self._thread: threading.Thread | None = None  # the writer, from the first put to close
 
     def new_rollout(self, meta: dict | None = None) -> None:
         """Start ``rollout_<n>``, the first number no rollout in ``root`` has yet (an earlier run's
@@ -99,11 +98,21 @@ class Recorder:
     def put(self, kind: str, frames: range, images: np.ndarray) -> None:
         """``images``: ``[V, F, H, W, 3]`` uint8 for the configured cameras at stream ``frames``."""
         if self._started():
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, name="cosmos3-record", daemon=True)
+                self._thread.start()
             self._queue.put((self.dir, kind, frames, images))
 
     def flush(self) -> None:
         """Wait until everything put so far is written."""
         self._queue.join()
+
+    def close(self) -> None:
+        """Write everything put so far, then stop the writer thread (a later put starts another)."""
+        if self._thread is not None:
+            self._queue.put(None)
+            self._thread.join()
+            self._thread = None
 
     def _started(self) -> bool:
         """Whether the current rollout is recorded (one is started if none was)."""
@@ -116,7 +125,11 @@ class Recorder:
 
         height, width = self.size_hw
         while True:
-            directory, kind, frames, images = self._queue.get()
+            item = self._queue.get()
+            if item is None:  # close()
+                self._queue.task_done()
+                return
+            directory, kind, frames, images = item
             try:
                 directory.mkdir(parents=True, exist_ok=True)
                 for v, camera in enumerate(self.cameras):
@@ -131,6 +144,7 @@ class Recorder:
             except Exception as error:  # a full disk, say: keep draining, or flush() and put() would block
                 log.warning("record: %s frames %d-%d not written: %s", kind, frames.start, frames.stop - 1, error)
             finally:
+                item = images = None  # not kept while waiting for the next batch
                 self._queue.task_done()
 
 
