@@ -8,7 +8,9 @@
 frame and configured camera:
 
 * ``wsm_<camera>_<frame>.jpg``: the WSM control frame the model was given,
-  shrunk to the generated size;
+  fitted to the generated size as the model sees it (resized keeping the
+  aspect ratio and center-cropped, ``sensors.resized_crop``), so that it
+  lands on the generated frame;
 * ``rgb_<camera>_<frame>.jpg``: the frame the model generated, which the
   CARLA camera standing for it receives.
 
@@ -38,6 +40,8 @@ from collections.abc import Sequence
 from pathlib import Path
 
 import numpy as np
+
+from .sensors import resized_crop
 
 
 class Recorder:
@@ -90,8 +94,11 @@ class Recorder:
                 for v, camera in enumerate(self.cameras):
                     for i, f in enumerate(frames):
                         image = Image.fromarray(np.ascontiguousarray(images[v, i, ..., :3]))
-                        if image.size != (width, height):
-                            image = image.resize((width, height), Image.BILINEAR)
+                        if image.size != (width, height):  # a control: fitted as the model sees it
+                            (resized_h, resized_w), top, left = resized_crop((image.height, image.width),
+                                                                             (height, width))
+                            image = image.resize((resized_w, resized_h), Image.BILINEAR).crop(
+                                (left, top, left + width, top + height))
                         image.save(directory / f"{kind}_{camera}_{f:05d}.jpg", quality=90)
             finally:
                 self._queue.task_done()

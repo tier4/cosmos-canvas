@@ -17,6 +17,7 @@ decreasing with the column). Each CARLA ray reads the cell it points at.
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 import numpy as np
@@ -24,6 +25,17 @@ import numpy as np
 from .controls import WSM_SIZE
 
 LIDAR_COLUMNS = 1800
+
+
+def resized_crop(src_hw: tuple[int, int], dst_hw: tuple[int, int]) -> tuple[tuple[int, int], int, int]:
+    """How a ``src_hw`` control frame becomes a ``dst_hw`` generated one, as the framework engine
+    fits it (cosmos-framework's ``_resize_and_center_crop``): resized keeping the aspect ratio to the
+    returned ``(h, w)``, which just covers ``dst_hw``, then cropped from ``(top, left)``.
+    :meth:`GeneratedLens.of` takes the generated frame's lens to be the control's, fitted this way."""
+    (src_h, src_w), (height, width) = src_hw, dst_hw
+    scale = max(width / src_w, height / src_h)
+    resized_h, resized_w = math.ceil(scale * src_h), math.ceil(scale * src_w)
+    return (resized_h, resized_w), int(round((resized_h - height) / 2.0)), int(round((resized_w - width) / 2.0))
 
 
 #: The generated frames' size (H, W) at each ``resolution``, 16:9 (cosmos_framework's

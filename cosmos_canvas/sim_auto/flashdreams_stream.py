@@ -28,7 +28,6 @@ Differences:
 
 from __future__ import annotations
 
-import math
 import time
 from collections.abc import Sequence
 from pathlib import Path
@@ -36,6 +35,7 @@ from pathlib import Path
 import torch
 import torch.nn.functional as F
 
+from .sensors import resized_crop
 from .stream import CAMERA_FPS, Chunk, chunk_camera_frames, chunk_lidar_sweeps, chunk_of_time
 
 #: no end: the renderer's horizon checks never trigger
@@ -46,7 +46,7 @@ def shrink_controls(frames: torch.Tensor, size_hw: tuple[int, int]) -> torch.Ten
     """``[N, H, W, 3]`` uint8 control frames -> ``[N, h, w, 3]`` uint8.
 
     Resized keeping the aspect ratio and center-cropped, with the framework
-    engine's sizes and offsets (cosmos-framework's ``_resize_and_center_crop``):
+    engine's sizes and offsets (``sensors.resized_crop``):
     the generated frames' lens (``sensors.GeneratedLens``) is the control's,
     resized and cropped that way. 1280x720 is not 832x480's aspect ratio, so
     stretching would squeeze the image 2.5 % across.
@@ -58,9 +58,7 @@ def shrink_controls(frames: torch.Tensor, size_hw: tuple[int, int]) -> torch.Ten
     src_h, src_w = frames.shape[1:3]
     if (src_h, src_w) == (height, width):
         return frames[..., :3].contiguous()
-    scale = max(width / src_w, height / src_h)
-    resized_h, resized_w = math.ceil(scale * src_h), math.ceil(scale * src_w)
-    top, left = int(round((resized_h - height) / 2.0)), int(round((resized_w - width) / 2.0))
+    (resized_h, resized_w), top, left = resized_crop((src_h, src_w), (height, width))
     planes = frames[..., :3].permute(0, 3, 1, 2).to(torch.float32)
     resized = F.interpolate(planes, size=(resized_h, resized_w), mode="bilinear", align_corners=False)
     cropped = resized[:, :, top:top + height, left:left + width]

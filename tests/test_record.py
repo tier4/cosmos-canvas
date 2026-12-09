@@ -23,7 +23,7 @@ def test_recorded_frames_compose_into_one_image(tmp_path) -> None:
     cameras = ["camera_front_wide_120fov", "camera_front_tele_30fov"]
     recorder = Recorder(tmp_path, cameras, (48, 80))
     recorder.new_rollout()
-    recorder.put("wsm", range(1, 3), np.zeros((2, 2, 72, 128, 3), np.uint8))  # shrunk to 48x80
+    recorder.put("wsm", range(1, 3), np.zeros((2, 2, 72, 128, 3), np.uint8))  # fitted to 48x80
     recorder.put("rgb", range(1, 3), np.full((2, 2, 48, 80, 3), 128, np.uint8))
     recorder.flush()
     assert sorted(p.name for p in recorder.dir.iterdir())[:2] == [
@@ -32,6 +32,25 @@ def test_recorded_frames_compose_into_one_image(tmp_path) -> None:
     # two panels (generated, overlay), each a 3-wide grid of the layout's two rows used, 8 px apart
     assert image.shape == (2 * 48, 2 * 3 * 80 + 8, 3)
     assert compose(recorder.dir, 2, cameras, ("wsm",)).shape == (2 * 48, 3 * 80, 3)
+
+
+def test_a_control_is_cropped_to_the_generated_lens_not_stretched(tmp_path) -> None:
+    from PIL import Image
+
+    recorder = Recorder(tmp_path, ["camera_front_wide_120fov"], (480, 832))
+    recorder.new_rollout()
+    wsm = np.zeros((1, 1, 720, 1280, 3), np.uint8)
+    wsm[..., 1000:1004, :] = 255  # a stripe 4 columns wide, centred on 1002 (pixel edges)
+    recorder.put("wsm", range(0, 1), wsm)
+    recorder.flush()
+    image = np.asarray(Image.open(recorder.dir / "wsm_camera_front_wide_120fov_00000.jpg").convert("L"), float)
+    assert image.shape == (480, 832)
+    column = image[240]
+    centre = (column * np.arange(832)).sum() / column.sum()
+    # 1280x720 -> 854x480 (sensors.resized_crop), 11 columns off each side: as the generated lens
+    # (sensors.GeneratedLens.of) has it, edge 1002 at 1002 * 480 / 720 - (1280 * 480 / 720 - 832) / 2 - 0.5
+    expected = 1002 * 480 / 720 - (1280 * 480 / 720 - 832) / 2 - 0.5
+    assert abs(centre - expected) < 0.5  # stretched, it would be at 1002 * 832 / 1280 - 0.5, 6 px left
 
 
 def test_carla_panels_show_the_carla_frame_and_the_wsm_over_it(tmp_path) -> None:
