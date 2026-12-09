@@ -137,14 +137,11 @@ def _pts(xyz):
     return [{"x": float(x), "y": float(y), "z": float(z)} for x, y, z in xyz]
 
 
-def test_prepare_clipgt_cuts_lines_in_intersections_and_replaces_the_lights(tmp_path):
+def test_prepare_clipgt_renames_line_styles_and_replaces_the_lights(tmp_path):
     import pyarrow.parquet as pq
 
-    square = _pts([(0, 0, 0), (10, 0, 0), (10, 10, 0), (0, 10, 0)])
-    _write(tmp_path / "c.intersection_area.parquet", [{"intersection_area": {"location": square}}])
     _write(tmp_path / "c.lane_line.parquet", [{"lane_line": {
         "line_rail": _pts([(-10, 5, 0), (20, 5, 0)]), "colors": ["WHITE"], "styles": ["SOLID_DOUBLE"]}}])
-    _write(tmp_path / "c.road_boundary.parquet", [{"road_boundary": {"location": _pts([(-10, -2, 0), (20, -2, 0)])}}])
     _write(tmp_path / "c.traffic_light.parquet", [{"traffic_light": {
         "center": {"x": 1.0, "y": 2.0, "z": 0.05}, "dimensions": {"x": 0.6, "y": 0.6, "z": 1.0},
         "orientation": {"x": 0.0, "y": 0.0, "z": 0.0, "w": 1.0}}}])
@@ -152,13 +149,10 @@ def test_prepare_clipgt_cuts_lines_in_intersections_and_replaces_the_lights(tmp_
 
     counts = prepare_clipgt(tmp_path, "c", [head])
 
-    lines = pq.read_table(tmp_path / "c.lane_line.parquet").to_pylist()
-    assert counts["lane_line"] == len(lines) == 2                    # the stretch inside the junction is gone
-    xs = sorted((min(p["x"] for p in r["lane_line"]["line_rail"]), max(p["x"] for p in r["lane_line"]["line_rail"]))
-                for r in lines)
-    assert xs[0][0] == -10 and xs[0][1] <= 1 and xs[1][0] >= 9 and xs[1][1] == 20
-    assert all(r["lane_line"]["styles"] == ["SOLID_GROUP"] for r in lines)
-    assert counts["road_boundary"] == 1                              # outside the junction: kept whole
+    (line,) = pq.read_table(tmp_path / "c.lane_line.parquet").to_pylist()
+    assert counts["lane_line"] == 1
+    assert line["lane_line"]["styles"] == ["SOLID_GROUP"]
+    assert line["lane_line"]["line_rail"] == _pts([(-10, 5, 0), (20, 5, 0)])   # the line itself as roadgen wrote it
     (light,) = pq.read_table(tmp_path / "c.traffic_light.parquet").to_pylist()
     assert light["traffic_light"]["center"] == {"x": 1.0, "y": 2.0, "z": 5.0}
     assert light["traffic_light"]["dimensions"] == {"x": 0.4, "y": 0.4, "z": 1.0}

@@ -13,10 +13,8 @@ renderer's frame (carla_canvas ``right_handed``, OpenDRIVE's and ClipGT's):
   map          roadgen's ClipGT export of the OpenDRIVE carla_canvas sends, read
                by ludus' ClipGT loader, after ``prepare_clipgt`` (as carla_transfer
                prepares its CARLA scenes): lane-line styles in the ClipGT
-               vocabulary, and lane lines and road boundaries cut where they run
-               inside an intersection (roadgen outlines every connecting road of a
-               junction; ClipGT leaves the area empty). Its traffic lights are
-               left out: OpenDRIVE places them at the ground.
+               vocabulary. Its traffic lights are left out: OpenDRIVE places them
+               at the ground.
   map extras   (optional, ``scripts/export_map_extras.py``) signal heads as
                ClipGT traffic lights (grey: carla_canvas sends no light states),
                parked vehicles as boxes that never move
@@ -67,14 +65,6 @@ PLACEHOLDER_CAMERA = {
 
 # -- the map, before ludus reads it ----------------------------------------------------
 
-def _xyz(points: list[dict]) -> np.ndarray:
-    return np.array([[p["x"], p["y"], p["z"]] for p in points], np.float64)
-
-
-def _points(xyz: np.ndarray) -> list[dict]:
-    return [{"x": x, "y": y, "z": z} for x, y, z in np.asarray(xyz, np.float64).tolist()]
-
-
 def _quat_xyzw(R: np.ndarray) -> list[float]:
     w, x, y, z = quat_wxyz(R)
     return [x, y, z, w]
@@ -85,8 +75,6 @@ def prepare_clipgt(directory: Path, clip: str, heads: Sequence[mapping.StaticBox
     read it, rewritten in place; returns the counts of what is drawn.
 
     * lane lines: styles in the ClipGT vocabulary (``LANE_LINE_STYLES``);
-    * lane lines and road boundaries: cut inside the export's intersection areas
-      (``mapping.runs_outside``);
     * traffic lights: *heads* (signal heads, as ``mapping.extra_boxes`` gives them), none
       without them;
     * the rig: a camera when it has none (roadgen writes an empty rig without a route;
@@ -96,26 +84,14 @@ def prepare_clipgt(directory: Path, clip: str, heads: Sequence[mapping.StaticBox
     import pyarrow.parquet as pq
 
     directory = Path(directory)
-    areas = mapping.clipgt_intersections(directory, clip)
-    boxes = [(a[:, 0].min(), a[:, 1].min(), a[:, 0].max(), a[:, 1].max()) for a in areas]
-    counts: dict[str, int] = {"intersections": len(areas)}
-    for layer, key in (("lane_line", "line_rail"), ("road_boundary", "location")):
-        path = directory / f"{clip}.{layer}.parquet"
-        if not path.exists():
-            continue
+    counts: dict[str, int] = {}
+    path = directory / f"{clip}.lane_line.parquet"
+    if path.exists():
         table = pq.read_table(path)
-        rows = []
-        for row in table.to_pylist():
-            rec = dict(row[layer])
-            if layer == "lane_line":
-                rec["styles"] = [LANE_LINE_STYLES.get(s, s) for s in rec.get("styles") or []]
-            pts = _xyz(rec[key])
-            if len(pts) < 2:
-                continue
-            for run in runs(pts, areas, boxes):
-                rows.append({**row, layer: {**rec, key: _points(run)}})
+        rows = [{**row, "lane_line": {**row["lane_line"], "styles": [
+            LANE_LINE_STYLES.get(s, s) for s in row["lane_line"].get("styles") or []]}} for row in table.to_pylist()]
         pq.write_table(pa.Table.from_pylist(rows, schema=table.schema), path)
-        counts[layer] = len(rows)
+        counts["lane_line"] = len(rows)
 
     path = directory / f"{clip}.traffic_light.parquet"
     rows = [{"traffic_light": {"center": dict(zip("xyz", map(float, h.centre), strict=True)),
@@ -137,10 +113,6 @@ def prepare_clipgt(directory: Path, clip: str, heads: Sequence[mapping.StaticBox
         sensors.append(PLACEHOLDER_CAMERA)
         pq.write_table(pa.Table.from_pylist([{"calibration_estimate": {"rig_json": json.dumps(rig)}}]), path)
     return counts
-
-
-def runs(pts: np.ndarray, areas: list[np.ndarray], boxes: list[tuple]) -> list[np.ndarray]:
-    return mapping.runs_outside(pts, areas, boxes=boxes) if areas else [pts]
 
 
 # -- boxes ------------------------------------------------------------------------------
