@@ -187,6 +187,29 @@ def test_a_jump_back_in_time_starts_a_new_rollout(renderer):
     assert renderer._stream.started == 2
 
 
+def test_a_camera_that_is_gone_leaves_its_rays_behind(renderer):
+    """The rays kept per CARLA camera (6 MB at 1024x512) go when the camera is no longer in
+    the scene, and on close: respawned cameras on one map do not pile them up."""
+    from carla_canvas import CameraView, WorldInfo
+    from carla_canvas.geometry import PinholeCamera
+    from carla_canvas.scene import ActorInfo
+
+    renderer.load_world(WorldInfo("Carla/Maps/Town10HD_Opt", 1, {}, base_dir=renderer.test_dir,
+                                  opendrive="<OpenDRIVE/>"))
+    for i, camera_id in enumerate((3, 3, 4, 4, 5)):          # each camera respawned with a new id
+        scene = _scene(0.05 * i, 15.0)
+        if camera_id != 3:
+            del scene.actors[3]
+            scene.add_actor(ActorInfo(camera_id, "sensor.camera.rgb", parent_id=1))
+            scene.states[camera_id] = scene.states.pop(3)
+        renderer.render_camera(CameraView(camera=PinholeCamera(512, 256, 62.0, scene.states[camera_id].transform),
+                                          scene=scene, outputs=frozenset({"rgb"}), sensor_id=camera_id,
+                                          frame=renderer.coordinate_frame))
+    assert set(renderer._looks) == {5}
+    renderer.close()
+    assert renderer._looks == {}
+
+
 def _turning_scene(t: float, yaw_deg: float):
     """The ego (and its camera) at *t*, yawed by *yaw_deg*; a car 15 m ahead of where it started."""
     from carla_canvas.geometry import Transform

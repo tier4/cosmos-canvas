@@ -5,7 +5,7 @@ Cosmos world models as [carla_canvas](https://github.com/hakuturu583/carla_canva
 | backend | model | sensors | conditioning, drawn from the live scene for every chunk |
 |---|---|---|---|
 | `cosmos_canvas.omnidreams:OmniDreamsRenderer` | OmniDreams (Cosmos 2.5, distilled) through [FlashDreams](https://github.com/NVIDIA/flashdreams), in-process | one camera | an HD-map raster (lane lines, road borders, crosswalks, traffic lights, the road users' boxes) |
-| `cosmos_canvas.sim_auto:Cosmos3Renderer` | [Cosmos3-Nano-Sim-Auto](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Auto) through [cosmos-framework](https://github.com/NVIDIA/cosmos-framework) | the Hyperion 8 cameras and a Pandar128 LiDAR | WSM v4 controls and LiDAR HD-map range maps |
+| `cosmos_canvas.sim_auto:Cosmos3Renderer` | [Cosmos3-Nano-Sim-Auto](https://huggingface.co/nvidia/Cosmos3-Nano-Sim-Auto) through [cosmos-framework](https://github.com/NVIDIA/cosmos-framework), or through FlashDreams (`engine: flashdreams`, cameras only) | the Hyperion 8 cameras and a Pandar128 LiDAR | WSM v4 controls and LiDAR HD-map range maps |
 
 Each backend runs in the environment its model needs (its own `renderer.command`). Both export the map from the OpenDRIVE carla_canvas sends, with [roadgen](https://pypi.org/project/roadgen/), and extrapolate the ego's and the actors' poses over the chunk being generated (`cosmos_canvas/trajectory.py`).
 
@@ -126,6 +126,7 @@ The model generates the Hyperion 8 cameras and the Pandar128 LiDAR together, one
 | `stream.py` | Drives the framework's rolling sampler (`iter_rolling_transfer_ar`) one chunk at a time. The model, the plans, the text and the caption schedule are built by framework code from a two-chunk bootstrap request. The control and target latents are then latent buffers covering the whole rollout. Each chunk's controls are encoded with the VAEs' causal streaming encoders, and its outputs decoded with their streaming decoders. |
 | `controls.py` | Draws the controls with the cookbook's renderers (`cosmos_auto`), one frame or sweep at a time: WSM v4 control frames, and LiDAR HD-map range maps. The map is the CARLA map's OpenDRIVE, exported to RDS-HQ with [roadgen](https://pypi.org/project/roadgen/), with lane lines and road boundaries cut inside intersections: roadgen writes the lines of every connecting road of a junction, which an HD map does not have. The poses and boxes come from the live scene. The renderers' steps that read the whole clip are replaced by ones that read only the past (the module's docstring lists them). |
 | `renderer.py` | The carla_canvas renderer. It tracks the ego's sensors and the actors, and extrapolates their poses for the rest of a chunk (`trajectory.py`, from lidarverse_canvas). It generates a chunk when a tick needs one. |
+| `flashdreams_stream.py` | The same chunks with [FlashDreams](https://github.com/NVIDIA/flashdreams) (`engine: flashdreams`), cameras only: its `ChunkRollout` reads each chunk's controls from a provider, which here hands it the drawn WSM frames resized and center-cropped to the generated size as the framework engine does, and its streaming TAEHV decoder decodes them. See [FlashDreams engine](#flashdreams-engine). |
 | `sensors.py` | Turns the outputs into measurements. A CARLA camera gets its Hyperion camera's generated F-theta (fisheye) image as it is. A LiDAR ray reads the range-map cell it points at. |
 
 Checked against the framework's batch inference on the same controls:
@@ -169,6 +170,50 @@ On an RTX PRO 6000 Max-Q, one camera at 480p and the LiDAR, a 0.4 s chunk takes 
 
 A 10 s scenario takes about 4 minutes. The generation is bound by the transformer's matrix multiplies. About 70 % of a chunk's tokens are the LiDAR's.
 
+### FlashDreams engine
+
+`engine: flashdreams` generates with NVIDIA's [FlashDreams](https://github.com/NVIDIA/flashdreams) runtime instead of cosmos-framework's sampler. It generates the cameras only.
+
+```yaml
+renderer:
+  backend: cosmos_canvas.sim_auto:Cosmos3Renderer
+  options:
+    engine: flashdreams
+    checkpoint: /path/to/Cosmos3-Nano-Sim-Auto   # the HF export: model.safetensors.index.json
+    cameras: [camera_front_wide_120fov, camera_cross_left_120fov, camera_cross_right_120fov]
+    # compile_denoise: default                   # torch.compile the denoiser
+sensors:
+  - sensor.camera.rgb
+```
+
+What changes with this engine:
+
+- **No LiDAR.** A ray-cast LiDAR on the ego gets no returns, and no LiDAR control is drawn.
+- **No horizon.** The cache keeps a bounded history, so a rollout does not end. `horizon_seconds` only sets the duration the captions state.
+- **Chunk 1 is drawn ahead.** The rollout's prefill reads the controls one chunk past the history it keeps. The renderer therefore draws chunk 1's controls together with chunk 0's, from poses extrapolated from the first tick at its reported velocity.
+- **Settings are the checkpoint's own** (FlashDreams' `cosmos3_nano_sim_auto.config`): three latent frames (0.4 s) per chunk, decomposed maskless attention with a 0.4 s window, four denoising steps, and one chunk of history.
+
+The renderer runs from a venv on top of a FlashDreams checkout's:
+
+```bash
+git clone https://github.com/NVIDIA/flashdreams.git
+cd flashdreams && uv sync --frozen --inexact --python 3.12 \
+  --package flashdreams-cosmos3-nano-sim-auto --package flashdreams --group cuda13 && cd ..
+uv venv -p flashdreams/.venv/bin/python fd-canvas-venv
+SP=fd-canvas-venv/lib/python3.12/site-packages
+echo "import site; site.addsitedir('$PWD/flashdreams/.venv/lib/python3.12/site-packages')" > $SP/zz_flashdreams.pth
+printf '%s\n' $PWD/cosmos-framework/.agents/skills/cookbooks/cosmos3/simulation/auto/wsm $PWD/cosmos-canvas > $SP/cosmos_canvas_src.pth
+uv pip install -p fd-canvas-venv/bin/python carla-canvas==0.2.0 roadgen==0.37.1 'moderngl>=5.10' 'python-pycg>=0.7' \
+  mpire minio 'shapely>=2.1' hydra-core omegaconf termcolor webdataset trimesh imageio matplotlib pyquaternion ray
+```
+
+- The cookbook's control renderers come from a cosmos-framework checkout, as for the framework engine. cosmos-framework itself is not needed.
+- FlashDreams' `uv sync` builds an AV1 codec, which needs `yasm`.
+- Start the renderer with `CUDA_HOME` and `LD_LIBRARY_PATH` pointing at `flashdreams/.venv/lib/python3.12/site-packages/nvidia/cu13`.
+
+On an RTX PRO 6000 Max-Q with six cameras at 480p, a 0.4 s chunk takes about 6 s instead of about 20 s (drawing the controls 0.5 s, generating 5.3 s, decoding 0.1 s).
+In a CARLA closed loop on an H100 with one camera at 480p, a chunk took 0.6 s (drawing the controls 0.17 s, generating 0.43 s) instead of 4.2 s with the framework engine and its LiDAR, and a simulated second 5.5 s of wall clock instead of 14.5 s.
+
 ### Cameras
 
 The cameras are the model's: the Hyperion 8 cameras, each through its own F-theta lens (the cookbook's intrinsics), generated at the run's `resolution` (832x480 at `480`). A CARLA camera standing for one gets that fisheye image as it is, so it must be exactly that camera:
@@ -198,8 +243,8 @@ Any other camera is refused (`ValueError`, before anything is generated for it),
 ### Limits
 
 - Traffic-light states are not sent by carla_canvas, so the lights are drawn "unknown" in the controls.
-- The rollout's length is set up front (`horizon_seconds`). Past it, the sensors are dark.
-- Every configured camera needs a CARLA camera on the ego, mapped by `camera_map` (role name to camera key) or by its yaw, and only the generated cameras are cameras (see [Cameras](#cameras)). The ego needs one ray-cast LiDAR; without one, a virtual LiDAR 1.94 m above the ego is used. Further LiDARs get no returns.
+- The rollout's length is set up front (`horizon_seconds`). Past it, the sensors are dark. This does not apply to the FlashDreams engine.
+- Every configured camera needs a CARLA camera on the ego, mapped by `camera_map` (role name to camera key) or by its fov, then its yaw (so a front tele and the front wide camera tell apart), and only the generated cameras are cameras (see [Cameras](#cameras)). The ego needs one ray-cast LiDAR; without one, a virtual LiDAR 1.94 m above the ego is used. Further LiDARs get no returns.
 - Generated LiDAR is the Pandar128's: +15° to −25°, 5 to 100 m.
 
 ## License

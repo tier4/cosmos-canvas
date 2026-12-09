@@ -99,20 +99,36 @@ class FTheta:
         and (N,) whether they are in front of the lens: a lens up to 90 degrees does not see
         behind itself (as ludus), wider ones see every ray. A pixel may be off the image."""
         rays = np.asarray(rays, np.float64)
-        x, y, z = rays[:, 0], rays[:, 1], rays[:, 2]
-        rho = np.hypot(x, y)
+        u, v, seen = self.project_xyz(rays[:, 0], rays[:, 1], rays[:, 2])
+        return np.stack([u, v], axis=1), seen if seen is not None else np.ones(len(rays), bool)
+
+    def project_xyz(self, x: np.ndarray, y: np.ndarray, z: np.ndarray
+                    ) -> tuple[np.ndarray, np.ndarray, np.ndarray | None]:
+        """:meth:`project` of rays given by their x, y and z arrays (any one shape), worked in
+        their dtype (float32 for speed): the pixels' u and v, and whether each ray is in front
+        of the lens (None when the lens sees every ray)."""
+        rho = np.sqrt(x * x + y * y)               # not np.hypot: several times slower in float32
         r = self.radius(np.arctan2(rho, z))
-        scale = np.where(rho > 1e-12, r / np.maximum(rho, 1e-12), 0.0)
-        uv = np.stack([x * scale, y * scale], axis=1) @ self.linear.T + self.principal_point
-        return uv, (z > 0) if self.max_ray_angle <= math.pi / 2 else np.ones(len(rays), bool)
+        scale = np.divide(r, rho, out=np.zeros_like(r), where=rho > 1e-12)
+        xs, ys = x * scale, y * scale
+        (c, d), (e, _) = self.linear
+        u = xs * float(c) + ys * float(d) + float(self.principal_point[0])
+        v = xs * float(e) + ys + float(self.principal_point[1])
+        return u, v, (z > 0) if self.max_ray_angle <= math.pi / 2 else None
 
     def radius(self, theta: np.ndarray) -> np.ndarray:
         """The distance from the principal point (pixels, before the linear term) of rays at
-        *theta* (rad) off the axis: the polynomial, then its tangent past max_ray_angle."""
-        P = np.polynomial.polynomial
+        *theta* (rad) off the axis: the polynomial, then its tangent past max_ray_angle
+        (worked in *theta*'s dtype)."""
         a = self.max_ray_angle
-        return np.where(theta <= a, P.polyval(theta, self.fw_poly),
-                        P.polyval(a, self.fw_poly) + (theta - a) * P.polyval(a, P.polyder(self.fw_poly)))
+        coefficients = [float(k) for k in self.fw_poly]
+        slope = float(np.polynomial.polynomial.polyval(a, np.polynomial.polynomial.polyder(self.fw_poly)))
+        t = np.minimum(theta, a)
+        r = np.full_like(t, coefficients[-1])
+        for k in reversed(coefficients[:-1]):      # Horner, as np.polynomial.polynomial.polyval
+            r *= t
+            r += k
+        return r + np.maximum(theta - a, 0) * slope
 
     def unproject(self, uv: np.ndarray) -> np.ndarray:
         """(N, 2) pixels -> (N, 3) unit rays in the camera's OpenCV axes (``project``'s inverse,
@@ -204,22 +220,56 @@ def warp(frame: np.ndarray, H: np.ndarray, width: int, height: int) -> np.ndarra
 def look_through(frame: np.ndarray, camera: GeneratedCamera, drawn_cv_to_world: np.ndarray,
                  K_dst: np.ndarray, dst_cv_to_world: np.ndarray, width: int, height: int) -> np.ndarray:
     """A pinhole (*K_dst*, at *dst_cv_to_world*) looking through *frame*, which *camera*
-    generated at *drawn_cv_to_world*: rotation only, black outside the generated view."""
-    if camera.ftheta is None:
-        return warp(frame, homography(camera.K, drawn_cv_to_world, K_dst, dst_cv_to_world), width, height)
-    import cv2
+    generated at *drawn_cv_to_world*: rotation only, black outside the generated view
+    (:class:`LookThrough`, for one frame)."""
+    return LookThrough(camera, K_dst, width, height)(frame, drawn_cv_to_world, dst_cv_to_world)
 
-    width, height = int(width), int(height)
-    u, v = np.meshgrid(np.arange(width, dtype=np.float64), np.arange(height, dtype=np.float64))
-    pixels = np.stack([u.ravel(), v.ravel(), np.ones(u.size)])
-    # each destination pixel's ray, turned into the generating camera's axes
-    R = np.asarray(drawn_cv_to_world)[:3, :3].T @ np.asarray(dst_cv_to_world)[:3, :3]
-    rays = (R @ np.linalg.inv(K_dst) @ pixels).T
-    uv, seen = camera.ftheta.project(rays)
-    uv[~seen] = -10.0                             # behind the lens: read the black border, as off the image
-    maps = uv.reshape(height, width, 2).astype(np.float32)
-    return cv2.remap(np.ascontiguousarray(frame), maps[..., 0], maps[..., 1], interpolation=cv2.INTER_LINEAR,
-                     borderMode=cv2.BORDER_CONSTANT)
+
+class LookThrough:
+    """:func:`look_through` for one destination pinhole, kept for its every frame.
+
+    The destination pixels' rays do not change, so they are built once; each frame turns them
+    (rotation only) and projects them through the f-theta lens in float32. For a 1024x512 CARLA
+    camera that is about 12 ms a frame, against 40-60 ms for building and projecting every ray
+    in float64 each time. float32 is close enough: its error on a pixel coordinate (about
+    1e-4 px at 1280 px) is far below the remap's 1/32 px grid.
+    """
+
+    def __init__(self, camera: GeneratedCamera, K_dst: np.ndarray, width: int, height: int) -> None:
+        self.camera = camera
+        self.K_dst = np.array(K_dst, np.float64)
+        self.width, self.height = int(width), int(height)
+        self._rays: tuple[np.ndarray, np.ndarray, np.ndarray] | None = None
+        if camera.ftheta is not None:
+            u, v = np.meshgrid(np.arange(self.width, dtype=np.float64), np.arange(self.height, dtype=np.float64))
+            rays = np.linalg.inv(self.K_dst) @ np.stack([u.ravel(), v.ravel(), np.ones(u.size)])
+            self._rays = tuple(np.ascontiguousarray(c.reshape(self.height, self.width), np.float32) for c in rays)
+
+    def matches(self, K_dst: np.ndarray, width: int, height: int) -> bool:
+        return (int(width), int(height)) == (self.width, self.height) and np.array_equal(K_dst, self.K_dst)
+
+    def __call__(self, frame: np.ndarray, drawn_cv_to_world: np.ndarray, dst_cv_to_world: np.ndarray) -> np.ndarray:
+        camera = self.camera
+        if camera.ftheta is None:
+            return warp(frame, homography(camera.K, drawn_cv_to_world, self.K_dst, dst_cv_to_world),
+                        self.width, self.height)
+        import cv2
+
+        # each destination pixel's ray, turned into the generating camera's axes
+        R = np.asarray(drawn_cv_to_world)[:3, :3].T @ np.asarray(dst_cv_to_world)[:3, :3]
+        X, Y, Z = self._rays
+        x, y, z = (np.empty_like(X) for _ in range(3))
+        scratch = np.empty_like(X)
+        for out, r in zip((x, y, z), R):
+            np.multiply(X, float(r[0]), out=out)
+            out += np.multiply(Y, float(r[1]), out=scratch)
+            out += np.multiply(Z, float(r[2]), out=scratch)
+        u, v, seen = camera.ftheta.project_xyz(x, y, z)
+        if seen is not None:                      # behind the lens: read the black border, as off the image
+            u[~seen] = -10.0
+            v[~seen] = -10.0
+        return cv2.remap(np.ascontiguousarray(frame), u, v, interpolation=cv2.INTER_LINEAR,
+                         borderMode=cv2.BORDER_CONSTANT)
 
 
 def pixel_rays(camera: GeneratedCamera) -> np.ndarray:

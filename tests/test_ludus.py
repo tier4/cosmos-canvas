@@ -18,7 +18,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cosmos_canvas.omnidreams import mapping  # noqa: E402
 from cosmos_canvas.omnidreams.ludus import box_arrays, prepare_clipgt  # noqa: E402
-from cosmos_canvas.omnidreams.rig import FTheta, GeneratedCamera, look_through, quat_to_R  # noqa: E402
+from cosmos_canvas.omnidreams.rig import FTheta, GeneratedCamera, LookThrough, look_through, quat_to_R  # noqa: E402
 
 # an equidistant f-theta camera (300 px/rad, +-1 rad) on base_link, looking forward
 FTHETA_CAMERA = {"width": 640, "height": 352,
@@ -55,6 +55,32 @@ def test_past_max_ray_angle_the_polynomial_goes_on_along_its_tangent():
     assert uv[0, 0] == pytest.approx(300 * 0.4 - 50 * 0.16)                       # the polynomial
     assert uv[1, 0] == pytest.approx(300 * 0.5 - 50 * 0.25 + 0.3 * (300 - 100 * 0.5))   # r(0.5) + 0.3 r'(0.5)
     assert seen.all()
+
+
+def test_the_float32_projection_lands_within_a_thousandth_of_a_pixel_of_float64():
+    """LookThrough projects in float32 for speed; the remap reads its maps on a 1/32 px grid."""
+    lens = FTheta.from_dict({"principal_point": [631.3, 358.0], "fw_poly": [0, 563.9, -126.3, 687.8, -807.1, 544.0],
+                             "max_ray_angle": 1.2, "linear_cde": [0.83, 0.01, -0.02]})
+    theta, phi = np.meshgrid(np.linspace(0.0, 1.5, 200), np.linspace(-math.pi, math.pi, 200))
+    rays = np.stack([np.sin(theta) * np.cos(phi), np.sin(theta) * np.sin(phi), np.cos(theta)], axis=-1).reshape(-1, 3)
+    uv64, _ = lens.project(rays)
+    u32, v32, seen = lens.project_xyz(*(rays.T.astype(np.float32)))
+    assert u32.dtype == np.float32 and seen.all()                     # all within 86 degrees of the axis
+    np.testing.assert_allclose(np.stack([u32, v32], axis=1), uv64, atol=1e-3)
+
+
+def test_a_look_through_kept_for_a_camera_gives_the_images_of_a_fresh_one(tmp_path):
+    cam = _camera(tmp_path)
+    frame = np.random.default_rng(0).integers(0, 256, (352, 640, 3), np.uint8)
+    pose = np.eye(4)
+    pose[:3, :3] = quat_to_R(FTHETA_CAMERA["cam_to_ego"]["rotation_wxyz"])
+    turned = pose.copy()
+    turned[:3, :3] = pose[:3, :3] @ quat_to_R([math.cos(0.1), 0.0, math.sin(0.1), 0.0])   # 11.5 deg about y
+    K = np.array([[200.0, 0, 256], [0, 200.0, 128], [0, 0, 1]])
+    kept = LookThrough(cam, K, 512, 256)
+    assert kept.matches(K, 512, 256) and not kept.matches(K, 512, 255)
+    for drawn, actual in [(pose, pose), (pose, turned), (turned, pose)]:
+        np.testing.assert_array_equal(kept(frame, drawn, actual), look_through(frame, cam, drawn, K, actual, 512, 256))
 
 
 def test_a_camera_file_has_one_lens(tmp_path):
