@@ -284,6 +284,16 @@ def draw_path(image: np.ndarray, pixels: np.ndarray, valid: np.ndarray,
     return np.asarray(canvas)
 
 
+def _font(size: int):
+    """Pillow's default font at ``size`` (Pillow 10.1 and later), else its default font as it is."""
+    from PIL import ImageFont
+
+    try:
+        return ImageFont.load_default(size=size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
 #: grid of the camera tiles in the video, by Hyperion key (None: empty)
 LAYOUT = (
     (None, "camera_front_tele_30fov", None),
@@ -318,7 +328,7 @@ def compose(directory: Path, frame: int, cameras: Sequence[str],
 
     ``mark(camera, image) -> image``, if given, draws on every panel's tile of each camera.
     """
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw
 
     def load(kind: str, camera: str) -> np.ndarray | None:
         path = directory / f"{kind}_{camera}_{frame:05d}.jpg"
@@ -330,7 +340,7 @@ def compose(directory: Path, frame: int, cameras: Sequence[str],
     shape = next((im.shape for im in rgb.values() if im is not None), None)
     if shape is None:
         return None
-    font = ImageFont.load_default(size=max(12, shape[0] // 16))
+    font = _font(max(12, shape[0] // 16))
     rows_used = [row for row in LAYOUT if any(c in cameras for c in row if c)]
     grids = []
     for panel in panels:
@@ -375,7 +385,7 @@ def parse_phases(specs: Sequence[str]) -> list[tuple[float, str]]:
 def frame_phase(image: np.ndarray, t: float, phases: Sequence[tuple[float, str]],
                 border: int = 14) -> np.ndarray:
     """``image`` framed in the colour of the phase ``t`` falls in, its label on a banner at the top."""
-    from PIL import Image, ImageDraw, ImageFont
+    from PIL import Image, ImageDraw
 
     current = [i for i, (start, _) in enumerate(phases) if start <= t + 1e-9]
     if not current:
@@ -386,7 +396,7 @@ def frame_phase(image: np.ndarray, t: float, phases: Sequence[tuple[float, str]]
     out[:border], out[-border:], out[:, :border], out[:, -border:] = color, color, color, color
     canvas = Image.fromarray(out)
     draw = ImageDraw.Draw(canvas)
-    font = ImageFont.load_default(size=max(16, image.shape[0] // 24))
+    font = _font(max(16, image.shape[0] // 24))
     text = f"{label}   t = {t:5.2f} s"
     left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
     x = (image.shape[1] - (right - left)) // 2

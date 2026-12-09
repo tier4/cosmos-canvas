@@ -265,3 +265,23 @@ def test_closing_stops_the_writer_and_a_later_frame_starts_it_again(tmp_path) ->
     recorder.close()
     assert (recorder.dir / "rgb_camera_front_wide_120fov_00001.jpg").exists()
 
+
+def test_the_video_is_laid_out_with_a_pillow_without_sized_default_fonts(tmp_path, monkeypatch) -> None:
+    from PIL import ImageFont
+
+    from cosmos_canvas.sim_auto.record import frame_phase
+
+    load_default = ImageFont.load_default
+
+    def old_pillow(*args, **kwargs):  # Pillow < 10.1 has no size
+        if args or kwargs:
+            raise TypeError("load_default() got an unexpected keyword argument 'size'")
+        return load_default()
+
+    monkeypatch.setattr(ImageFont, "load_default", old_pillow)
+    recorder = Recorder(tmp_path, ["camera_front_wide_120fov"], (48, 80))
+    recorder.new_rollout()
+    recorder.put("rgb", range(0, 1), np.full((1, 1, 48, 80, 3), 128, np.uint8))
+    recorder.close()
+    assert compose(recorder.dir, 0, ["camera_front_wide_120fov"]).shape == (48, 2 * 3 * 80 + 8, 3)
+    assert frame_phase(np.zeros((200, 400, 3), np.uint8), 1.0, [(0.0, "warm-up")]).shape == (200, 400, 3)
