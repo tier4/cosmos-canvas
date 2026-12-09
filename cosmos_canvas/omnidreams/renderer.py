@@ -174,18 +174,24 @@ class OmniDreamsRenderer(Renderer):
             # extrapolated then (a chunk's later frames); turn it into where the camera is
             drawn = rollout.drawn_at[frame_index]
             actual = np.linalg.inv(view.world_to_camera_cv())
-            return CameraFrame(rgb=self._look(view.sensor_id, cam)(generated, drawn, actual))
+            return CameraFrame(rgb=self._look(view.sensor_id, cam, view.scene)(generated, drawn, actual))
 
     def close(self) -> None:
         with self._lock:
             self._rollout = None
             self._stream = None
+            self._looks.clear()
 
-    def _look(self, sensor_id: int, cam) -> LookThrough:
-        """The CARLA camera's view of the generated frames (its pixels' rays, built once)."""
+    def _look(self, sensor_id: int, cam, scene) -> LookThrough:
+        """The CARLA camera's view of the generated frames (its pixels' rays, built once).
+
+        Building one drops the ones of cameras no longer in the scene, so respawned
+        cameras do not pile up their rays (6 MB at 1024x512)."""
         K = cam.intrinsics()
         look = self._looks.get(sensor_id)
         if look is None or not look.matches(K, cam.width, cam.height):
+            for gone in [s for s in self._looks if s not in scene.actors]:
+                del self._looks[gone]
             look = self._looks[sensor_id] = LookThrough(self._camera, K, cam.width, cam.height)
         return look
 
