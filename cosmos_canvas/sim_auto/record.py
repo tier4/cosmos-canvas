@@ -33,6 +33,7 @@ rollout little time.
 from __future__ import annotations
 
 import json
+import logging
 import math
 import queue
 import threading
@@ -43,6 +44,8 @@ import numpy as np
 
 from .sensors import resized_crop
 
+log = logging.getLogger("cosmos_canvas.sim_auto.record")
+
 
 class Recorder:
     """Writes one rollout's frames under ``root/rollout_<n>`` (see the module docstring)."""
@@ -52,31 +55,41 @@ class Recorder:
         self.root.mkdir(parents=True, exist_ok=True)
         self.cameras = list(cameras)
         self.size_hw = size_hw
-        self.rollouts = 0
-        self.dir = self.root / "rollout_000"
+        self.rollouts = 0  # the next rollout number to try
+        self.dir: Path | None = None  # the current rollout's (new_rollout)
         self._queue: queue.Queue = queue.Queue(maxsize=64)
         self._thread = threading.Thread(target=self._run, name="cosmos3-record", daemon=True)
         self._thread.start()
 
     def new_rollout(self, meta: dict | None = None) -> None:
-        """Start ``rollout_<n>``; ``meta`` (the map, the cameras' lenses) goes to its ``meta.json``."""
-        import json
-
-        self.dir = self.root / f"rollout_{self.rollouts:03d}"
-        self.rollouts += 1
-        self.dir.mkdir(parents=True, exist_ok=True)
+        """Start ``rollout_<n>``, the first number no rollout in ``root`` has yet (an earlier run's
+        are kept); ``meta`` (the map, the cameras' lenses) goes to its ``meta.json``."""
+        while True:
+            directory = self.root / f"rollout_{self.rollouts:03d}"
+            self.rollouts += 1
+            try:
+                directory.mkdir()
+            except FileExistsError:
+                continue
+            break
+        self.dir = directory
         if meta is not None:
             (self.dir / "meta.json").write_text(json.dumps(meta, indent=1))
 
     def poses(self, t: float, record: dict) -> None:
         """One tick's poses (CARLA frame), ``t`` seconds after the rollout's start, to ``poses.jsonl``."""
-        import json
-
-        with open(self.dir / "poses.jsonl", "a") as f:
-            f.write(json.dumps({"t": round(t, 6), **record}) + "\n")
+        if self.dir is None:
+            self.new_rollout()
+        try:
+            with open(self.dir / "poses.jsonl", "a") as f:
+                f.write(json.dumps({"t": round(t, 6), **record}) + "\n")
+        except OSError as error:  # a full disk, say: recording must not stop the rollout
+            log.warning("record: the poses at %.3f s not written: %s", t, error)
 
     def put(self, kind: str, frames: range, images: np.ndarray) -> None:
         """``images``: ``[V, F, H, W, 3]`` uint8 for the configured cameras at stream ``frames``."""
+        if self.dir is None:
+            self.new_rollout()
         self._queue.put((self.dir, kind, frames, images))
 
     def flush(self) -> None:
@@ -100,6 +113,8 @@ class Recorder:
                             image = image.resize((resized_w, resized_h), Image.BILINEAR).crop(
                                 (left, top, left + width, top + height))
                         image.save(directory / f"{kind}_{camera}_{f:05d}.jpg", quality=90)
+            except Exception as error:  # a full disk, say: keep draining, or flush() and put() would block
+                log.warning("record: %s frames %d-%d not written: %s", kind, frames.start, frames.stop - 1, error)
             finally:
                 self._queue.task_done()
 

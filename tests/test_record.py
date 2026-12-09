@@ -111,3 +111,45 @@ def test_the_latest_plan_by_a_time_is_drawn(tmp_path) -> None:
     plans = Trajectories(path)
     assert plans.at(6.9) is None
     assert plans.at(7.05)[0, 0] == 7.0 and plans.at(7.1)[0, 0] == 7.1
+
+
+def test_a_second_recorder_on_the_same_directory_starts_a_new_rollout(tmp_path) -> None:
+    import json
+
+    pose = {"ego": {"id": 1, "type_id": "vehicle.x", "pose": [0, 0, 0, 0, 0, 0]}, "actors": {}, "cameras": {}}
+    first = Recorder(tmp_path, ["camera_front_wide_120fov"], (48, 80))
+    first.new_rollout({"map": "a"})
+    first.poses(0.0, pose)
+    first.poses(1.0, pose)
+    second = Recorder(tmp_path, ["camera_front_wide_120fov"], (48, 80))  # the run started again
+    second.new_rollout({"map": "b"})
+    second.poses(0.0, pose)
+    assert first.dir.name == "rollout_000" and second.dir.name == "rollout_001"
+    assert [json.loads(line)["t"] for line in (first.dir / "poses.jsonl").read_text().splitlines()] == [0.0, 1.0]
+    assert json.loads((first.dir / "meta.json").read_text())["map"] == "a"
+
+
+def test_a_frame_that_cannot_be_written_does_not_stop_the_recorder(tmp_path, monkeypatch) -> None:
+    import threading
+
+    from PIL import Image
+
+    save, calls = Image.Image.save, []
+
+    def failing_once(self, *args, **kwargs):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError(28, "No space left on device")
+        return save(self, *args, **kwargs)
+
+    monkeypatch.setattr(Image.Image, "save", failing_once)
+    recorder = Recorder(tmp_path, ["camera_front_wide_120fov"], (48, 80))
+    recorder.new_rollout()
+    recorder.put("rgb", range(0, 1), np.zeros((1, 1, 48, 80, 3), np.uint8))   # this one fails
+    recorder.put("rgb", range(1, 2), np.zeros((1, 1, 48, 80, 3), np.uint8))
+    flushed = threading.Thread(target=recorder.flush, daemon=True)
+    flushed.start()
+    flushed.join(timeout=10)
+    assert not flushed.is_alive()  # flush() returns: the writer went on
+    assert (recorder.dir / "rgb_camera_front_wide_120fov_00001.jpg").exists()
+
