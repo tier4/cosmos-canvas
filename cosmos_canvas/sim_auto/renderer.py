@@ -50,6 +50,7 @@ Configuration (``renderer`` section of the carla_canvas file)::
         resolution: "480"
         actors: ["vehicle.*", "walker.pedestrian.*"]
         engine: framework        # or flashdreams (cameras only, about 3x faster; see below)
+        record_dir: /tmp/cosmos3_record  # optional: write each frame's WSM and generated image (record.py)
 
 ``engine: flashdreams`` generates with NVIDIA's FlashDreams runtime
 (flashdreams_stream.py) instead of cosmos-framework's sampler: the cameras
@@ -173,6 +174,11 @@ class Cosmos3Renderer(Renderer):
         self.engine = str(o.get("engine", "framework"))
         if self.engine not in ("framework", "flashdreams"):
             raise ValueError(f"engine {self.engine!r}: framework or flashdreams")
+        self._recorder = None
+        if o.get("record_dir"):
+            from .record import Recorder
+
+            self._recorder = Recorder(o["record_dir"], self.cameras, GENERATED_SIZE[self.resolution])
         self._rdshq: tuple[Path, str] | None = None
         self._tmp: tempfile.TemporaryDirectory | None = None
         self._map_key: str | None = None
@@ -190,6 +196,7 @@ class Cosmos3Renderer(Renderer):
             self._rollout = None
             if not world.opendrive:
                 raise RuntimeError("cosmos3 needs the map's OpenDRIVE (carla_canvas protocol 2)")
+            self._map_name = world.map_name
             key = "xodr:" + hashlib.sha256(world.opendrive.encode()).hexdigest()
             if key != self._map_key:
                 self._rdshq = self._export_rdshq(world.opendrive)
@@ -246,7 +253,9 @@ class Cosmos3Renderer(Renderer):
             return RayHits(distance=np.where(hit, distance, np.inf), intensity=np.where(hit, intensity, 0.0))
 
     def close(self) -> None:
-        with self._lock:
+        with self._lock:  # after a chunk being generated, whose frames the recorder then writes
+            if self._recorder is not None:
+                self._recorder.close()
             self._rollout = None
             self._stream = None
             if self._tmp is not None:
@@ -312,6 +321,10 @@ class Cosmos3Renderer(Renderer):
             self._stream.reset()
             rollout = self._rollout = _Rollout(t0=t, last_time=t, ego_id=ego_id)
             rollout.wsm = {key: WsmCamera(*self._rdshq, key) for key in self.cameras}
+            if self._recorder is not None:
+                self._recorder.new_rollout({
+                    "map": getattr(self, "_map_name", ""), "fps": 1.0 / FRAME_SECONDS,
+                    "cameras": {key: self.lenses[key].as_driver_camera() for key in self.cameras}})
         rollout.last_time = t
         self._track(rollout, scene, t)
         return rollout
@@ -346,6 +359,30 @@ class Cosmos3Renderer(Renderer):
             present.add(info.id)
         for gone in set(rollout.actors) - present:
             del rollout.actors[gone]
+        if self._recorder is not None and rollout.ego_id:
+            self._record_poses(rollout, scene, t)
+
+    def _record_poses(self, rollout: _Rollout, scene, t: float) -> None:
+        if rollout.ego_id not in scene.states:
+            return  # the ego is gone: nothing to place the drive by
+        if t <= getattr(rollout, "posed_until", -math.inf):
+            return  # this tick's already written (each sensor's reading tracks it again)
+        rollout.posed_until = t  # type: ignore[attr-defined]
+
+        def pose(transform) -> list[float]:
+            return [round(float(v), 4) for v in (*transform.location, *transform.rotation)]
+
+        actors = {}
+        for info, transform in scene.bodies(exclude={rollout.ego_id}):
+            if info.id in rollout.actors:
+                actors[str(info.id)] = {"type_id": info.type_id, "pose": pose(transform)}
+        ego = scene.actors.get(rollout.ego_id)
+        self._recorder.poses(t - rollout.t0, {
+            "ego": {"id": rollout.ego_id, "type_id": ego.type_id if ego else "",
+                    "pose": pose(scene.transform(rollout.ego_id))},
+            "actors": actors,
+            "cameras": {key: pose(scene.transform(actor_id)) for actor_id, key in rollout.camera_keys.items()
+                        if actor_id in scene.states}})  # a destroyed camera keeps its key, not its pose
 
     def _camera_key(self, info, rollout: _Rollout, actor_id: int) -> str:
         role = info.attributes.get("role_name", "")
@@ -455,12 +492,16 @@ class Cosmos3Renderer(Renderer):
                                               self._boxes(rollout, rollout.t0 + f * FRAME_SECONDS))
                       for f in frames])
             for key in self.cameras])
+        if self._recorder is not None:
+            self._recorder.put("wsm", frames, controls)
         return controls
 
     def _keep(self, rollout: _Rollout, k: int, frames: range, rgb: np.ndarray, controls_seconds: float,
               seconds: dict[str, float]) -> None:
         for i, f in enumerate(frames):
             rollout.frames[f] = [rgb[v, i] for v in range(len(self.cameras))]
+        if self._recorder is not None:
+            self._recorder.put("rgb", frames, rgb)
         for old in [f for f in rollout.frames if f < frames.start - 24]:
             del rollout.frames[old]
         timing = {"chunk": k, "controls": controls_seconds, **seconds}

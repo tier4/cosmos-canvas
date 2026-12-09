@@ -127,6 +127,7 @@ The model generates the Hyperion 8 cameras and the Pandar128 LiDAR together, one
 | `controls.py` | Draws the controls with the cookbook's renderers (`cosmos_auto`), one frame or sweep at a time: WSM v4 control frames, and LiDAR HD-map range maps. The map is the CARLA map's OpenDRIVE, exported to RDS-HQ with [roadgen](https://pypi.org/project/roadgen/), with lane lines and road boundaries cut inside intersections: roadgen writes the lines of every connecting road of a junction, which an HD map does not have. The poses and boxes come from the live scene. The renderers' steps that read the whole clip are replaced by ones that read only the past (the module's docstring lists them). |
 | `renderer.py` | The carla_canvas renderer. It tracks the ego's sensors and the actors, and extrapolates their poses for the rest of a chunk (`trajectory.py`, from lidarverse_canvas). It generates a chunk when a tick needs one. |
 | `flashdreams_stream.py` | The same chunks with [FlashDreams](https://github.com/NVIDIA/flashdreams) (`engine: flashdreams`), cameras only: its `ChunkRollout` reads each chunk's controls from a provider, which here hands it the drawn WSM frames resized and center-cropped to the generated size as the framework engine does, and its streaming TAEHV decoder decodes them. See [FlashDreams engine](#flashdreams-engine). |
+| `record.py` | `record_dir`: writes each rollout's controls, generated frames, poses and lenses, and lays them out as a video. See [Recording a rollout](#recording-a-rollout). |
 | `sensors.py` | Turns the outputs into measurements. A CARLA camera gets its Hyperion camera's generated F-theta (fisheye) image as it is. A LiDAR ray reads the range-map cell it points at. |
 
 Checked against the framework's batch inference on the same controls:
@@ -239,6 +240,31 @@ Any other camera is refused (`ValueError`, before anything is generated for it),
     linear_cde: [1.00234926, 0.0, 0.0]
     reference_poly: "pixeldist_to_angle"
 ```
+
+### Recording a rollout
+
+`record_dir` writes what the model was given and what it generated, for every rollout and with either engine (`cosmos_canvas/sim_auto/record.py`). The images are written on a background thread, so recording costs the rollout little time.
+
+```yaml
+  options:
+    record_dir: /tmp/cosmos3_record
+```
+
+Each rollout gets a directory `<record_dir>/rollout_<n>/` with:
+
+- `wsm_<camera>_<frame>.jpg`, for every generated frame and configured camera: the WSM control, fitted to the generated size as the model sees it, so that it lands on the generated frame;
+- `rgb_<camera>_<frame>.jpg`: the generated frame, which the CARLA camera standing for it receives;
+- `meta.json`: the map, and each camera's `driver.cameras` entry with its lens;
+- `poses.jsonl`: the ego's, the actors' and the cameras' poses at every tick, in CARLA's frame.
+
+`python -m cosmos_canvas.sim_auto.record <rollout_dir> out.mp4` lays them out as camera grids side by side. By default it shows the generated frames and the WSM drawn over them; `--panels` picks from generated, overlay, wsm, carla and carla_overlay. `--trajectory` draws planned paths on every camera, from a JSONL of `{"t": seconds from the rollout's start, "points": [[x, y, z], ...]}` in CARLA's frame. `--phase START:LABEL` frames the video in a colour from START seconds on.
+
+`scripts/carla_replay.py <rollout_dir> --port 2000` renders the same drive with CARLA itself, against a CARLA server running without carla_canvas:
+
+- It puts the recorded actors at their recorded poses, interpolated between ticks, and renders each camera at each frame's time.
+- CARLA renders pinholes only, so each camera is rendered as a pinhole wide enough for the lens, then resampled into the generated frame's F-theta lens.
+- The `carla_<camera>_<frame>.jpg` it writes land pixel for pixel on the generated frames and the WSM: `--panels carla,carla_overlay,generated` shows them side by side.
+- It runs with a Python that has the CARLA client (`carla` or `typesafe_carla`), numpy and Pillow.
 
 ### Limits
 

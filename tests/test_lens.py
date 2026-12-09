@@ -1,7 +1,8 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""GeneratedLens: the F-theta lens of the generated frames, and the cameras it refuses."""
+"""GeneratedLens: the F-theta lens of the generated frames, the cameras it refuses, and how a
+control is fitted to the generated size (resized_crop)."""
 
 from __future__ import annotations
 
@@ -13,7 +14,7 @@ import pytest
 from numpy.polynomial import Polynomial
 
 from cosmos_canvas.sim_auto.controls import WSM_SIZE
-from cosmos_canvas.sim_auto.sensors import GeneratedLens
+from cosmos_canvas.sim_auto.sensors import GeneratedLens, resized_crop
 
 #: An equidistant lens (radius = 400 px * angle) at 1277x720, as the cookbook's are rescaled.
 FTHETA = SimpleNamespace(
@@ -37,6 +38,12 @@ def test_the_lens_is_the_control_lens_resized_and_cropped() -> None:
     x = lens_px[:, 0] * WSM_SIZE[0] / FTHETA.width * s - (WSM_SIZE[0] * s - SIZE[1]) / 2 - 0.5
     y = lens_px[:, 1] * WSM_SIZE[1] / FTHETA.height * s - (WSM_SIZE[1] * s - SIZE[0]) / 2 - 0.5
     np.testing.assert_allclose(lens().ray_to_pixel(rays), np.stack([x, y], 1), atol=1e-9)
+
+
+def test_a_control_is_resized_to_cover_and_cropped_at_the_centre() -> None:
+    assert resized_crop((720, 1280), (480, 832)) == ((480, 854), 0, 11)
+    assert resized_crop((720, 1280), (720, 1280)) == ((720, 1280), 0, 0)
+    assert resized_crop((720, 1280), (704, 1280)) == ((720, 1280), 8, 0)  # rows cropped instead
 
 
 def test_the_two_polynomials_invert_each_other() -> None:
