@@ -318,3 +318,16 @@ def test_a_frame_put_while_closing_is_written(tmp_path, monkeypatch) -> None:
     recorder.close()
     assert (recorder.dir / "rgb_camera_front_wide_120fov_00001.jpg").exists()
 
+
+def test_a_phase_is_labelled_with_a_font_that_has_no_text_box(monkeypatch) -> None:
+    from PIL import ImageDraw, ImageFont
+
+    from cosmos_canvas.sim_auto.record import PHASE_COLORS, frame_phase
+
+    def no_box(self, *args, **kwargs):  # Pillow < 9.2 measures only TrueType fonts so
+        raise ValueError("Only supported for TrueType fonts")
+
+    monkeypatch.setattr(ImageDraw.ImageDraw, "textbbox", no_box)
+    monkeypatch.setattr(ImageFont.FreeTypeFont, "getsize", lambda self, text: (6 * len(text), 11), raising=False)
+    out = frame_phase(np.zeros((200, 400, 3), np.uint8), 1.0, [(0.0, "warm-up")])
+    assert tuple(out[199, 0]) == PHASE_COLORS[0]

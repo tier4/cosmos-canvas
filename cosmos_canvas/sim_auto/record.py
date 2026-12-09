@@ -401,7 +401,10 @@ def frame_phase(image: np.ndarray, t: float, phases: Sequence[tuple[float, str]]
     draw = ImageDraw.Draw(canvas)
     font = _font(max(16, image.shape[0] // 24))
     text = f"{label}   t = {t:5.2f} s"
-    left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+    try:
+        left, top, right, bottom = draw.textbbox((0, 0), text, font=font)
+    except ValueError:  # Pillow before 9.2 measures only TrueType fonts so; its bitmap one by getsize
+        (right, bottom), left, top = font.getsize(text), 0, 0
     x = (image.shape[1] - (right - left)) // 2
     draw.rectangle((x - 16, 0, x + right - left + 16, bottom - top + 2 * border), fill=color)
     draw.text((x, border - top // 2), text, font=font, fill=(0, 0, 0))
