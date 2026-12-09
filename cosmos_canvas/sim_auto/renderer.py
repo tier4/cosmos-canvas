@@ -56,7 +56,7 @@ Configuration (``renderer`` section of the carla_canvas file)::
 (flashdreams_stream.py) instead of cosmos-framework's sampler: the cameras
 only (a ray-cast LiDAR gets no returns), with no horizon (``horizon_seconds``
 is the duration the captions state). ``compile_denoise: default`` compiles its
-denoiser.
+denoiser; ``denoise_steps`` overrides the checkpoint's four denoising steps.
 
 Traffic-light states are not drawn (carla_canvas does not send them): lights are
 "unknown" in the controls.
@@ -200,7 +200,8 @@ class Cosmos3Renderer(Renderer):
             key = "xodr:" + hashlib.sha256(world.opendrive.encode()).hexdigest()
             if key != self._map_key:
                 self._rdshq = self._export_rdshq(world.opendrive)
-                self._lidar_control = LidarControl(*self._rdshq)
+                # the FlashDreams engine draws no LiDAR control: no map points on the GPU
+                self._lidar_control = LidarControl(*self._rdshq) if self.engine == "framework" else None
                 self._map_key = key
             if self._stream is None:
                 self._stream = self._load_stream(world)
