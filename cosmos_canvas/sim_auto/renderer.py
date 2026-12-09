@@ -10,9 +10,7 @@ its ray-cast LiDAR with Cosmos3-Nano-Sim-Auto
 Hyperion 8 cameras and the Pandar128 LiDAR together, 0.4 s at a time:
 
 * the map's OpenDRIVE (LoadWorld) becomes an RDS-HQ clip with roadgen, whose
-  static layers the cookbook's renderers draw the controls from (controls.py),
-  without the lane lines and road boundaries of the junctions' connecting roads
-  (cut inside roadgen's ClipGT intersection areas, as an HD map has none there);
+  static layers the cookbook's renderers draw the controls from (controls.py);
 * every 0.4 s of simulation time one chunk is due (12 camera frames, 4 sweeps;
   the first chunk is frame 0 and sweep 0). Its WSM control frames and LiDAR
   HD-map range maps are drawn from the sensors' poses and the actors' boxes at
@@ -80,7 +78,7 @@ from carla_canvas import CameraFrame, CameraView, Renderer, WorldInfo
 from carla_canvas.geometry import Transform, to_frame, vectors_to_frame
 from carla_canvas.renderer import LidarView, RayHits
 
-from .controls import (HYPERION_CAMERAS, Box, LidarControl, WsmCamera, camera_pose_cv, cut_inside_intersections,
+from .controls import (HYPERION_CAMERAS, Box, LidarControl, WsmCamera, camera_pose_cv,
                        default_ftheta, lidar_control_frames)
 from .sensors import GENERATED_SIZE, NOMINAL_FOV, GeneratedLens
 from ..trajectory import Track, poses_at
@@ -277,13 +275,6 @@ class Cosmos3Renderer(Renderer):
         root = Path(self._tmp.name) / "rds_hq"
         clip = road_map.export_rdshq(str(root), trace=False)
         log.info("map exported to RDS-HQ clip %s", clip)
-        # The intersections: ClipGT's areas (RDS-HQ has no junction layer), the same map and frame.
-        from ..omnidreams.mapping import clipgt_intersections
-
-        clipgt = Path(self._tmp.name) / "clipgt"
-        areas = clipgt_intersections(clipgt, road_map.export_clipgt(str(clipgt), trace=False))
-        counts = cut_inside_intersections(root, clip, areas)
-        log.info("lines cut inside %d intersections (polylines before -> after): %s", len(areas), counts)
         return root, clip
 
     def _load_stream(self, world: WorldInfo):
