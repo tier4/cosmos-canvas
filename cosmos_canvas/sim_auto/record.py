@@ -61,6 +61,7 @@ class Recorder:
         self._skipping = False  # the current rollout could not be set up: not recorded
         self._queue: queue.Queue = queue.Queue(maxsize=64)
         self._thread: threading.Thread | None = None  # the writer, from the first put to close
+        self._writer_lock = threading.Lock()  # a put waits for a close under way, so nothing lands behind its stop
 
     def new_rollout(self, meta: dict | None = None) -> None:
         """Start ``rollout_<n>``, the first number no rollout in ``root`` has yet (an earlier run's
@@ -98,10 +99,11 @@ class Recorder:
     def put(self, kind: str, frames: range, images: np.ndarray) -> None:
         """``images``: ``[V, F, H, W, 3]`` uint8 for the configured cameras at stream ``frames``."""
         if self._started():
-            if self._thread is None:
-                self._thread = threading.Thread(target=self._run, name="cosmos3-record", daemon=True)
-                self._thread.start()
-            self._queue.put((self.dir, kind, frames, images))
+            with self._writer_lock:
+                if self._thread is None:
+                    self._thread = threading.Thread(target=self._run, name="cosmos3-record", daemon=True)
+                    self._thread.start()
+                self._queue.put((self.dir, kind, frames, images))
 
     def flush(self) -> None:
         """Wait until everything put so far is written."""
@@ -109,10 +111,11 @@ class Recorder:
 
     def close(self) -> None:
         """Write everything put so far, then stop the writer thread (a later put starts another)."""
-        if self._thread is not None:
-            self._queue.put(None)
-            self._thread.join()
-            self._thread = None
+        with self._writer_lock:
+            if self._thread is not None:
+                self._queue.put(None)
+                self._thread.join()
+                self._thread = None
 
     def _started(self) -> bool:
         """Whether the current rollout is recorded (one is started if none was)."""

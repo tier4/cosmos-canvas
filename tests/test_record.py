@@ -285,3 +285,36 @@ def test_the_video_is_laid_out_with_a_pillow_without_sized_default_fonts(tmp_pat
     recorder.close()
     assert compose(recorder.dir, 0, ["camera_front_wide_120fov"]).shape == (48, 2 * 3 * 80 + 8, 3)
     assert frame_phase(np.zeros((200, 400, 3), np.uint8), 1.0, [(0.0, "warm-up")]).shape == (200, 400, 3)
+
+
+def test_a_frame_put_while_closing_is_written(tmp_path, monkeypatch) -> None:
+    import threading
+    import time
+
+    from PIL import Image
+
+    save, release = Image.Image.save, threading.Event()
+
+    def slow(self, *args, **kwargs):
+        release.wait(10)
+        return save(self, *args, **kwargs)
+
+    monkeypatch.setattr(Image.Image, "save", slow)
+    recorder = Recorder(tmp_path, ["camera_front_wide_120fov"], (48, 80))
+    recorder.new_rollout()
+    recorder.put("rgb", range(0, 1), np.zeros((1, 1, 48, 80, 3), np.uint8))   # the writer is busy with it
+    closing = threading.Thread(target=recorder.close)
+    closing.start()
+    deadline = time.monotonic() + 10
+    while recorder._queue.qsize() == 0 and time.monotonic() < deadline:     # close() has queued its stop
+        time.sleep(0.01)
+    putting = threading.Thread(target=recorder.put,
+                               args=("rgb", range(1, 2), np.zeros((1, 1, 48, 80, 3), np.uint8)))
+    putting.start()   # the renderer's last frame, while close() runs
+    time.sleep(0.2)
+    release.set()
+    closing.join(10)
+    putting.join(10)
+    recorder.close()
+    assert (recorder.dir / "rgb_camera_front_wide_120fov_00001.jpg").exists()
+

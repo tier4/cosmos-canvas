@@ -252,9 +252,9 @@ class Cosmos3Renderer(Renderer):
             return RayHits(distance=np.where(hit, distance, np.inf), intensity=np.where(hit, intensity, 0.0))
 
     def close(self) -> None:
-        if self._recorder is not None:
-            self._recorder.close()
-        with self._lock:
+        with self._lock:  # after a chunk being generated, whose frames the recorder then writes
+            if self._recorder is not None:
+                self._recorder.close()
             self._rollout = None
             self._stream = None
             if self._tmp is not None:
