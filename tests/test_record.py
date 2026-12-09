@@ -153,3 +153,29 @@ def test_a_frame_that_cannot_be_written_does_not_stop_the_recorder(tmp_path, mon
     assert not flushed.is_alive()  # flush() returns: the writer went on
     assert (recorder.dir / "rgb_camera_front_wide_120fov_00001.jpg").exists()
 
+
+def test_a_camera_destroyed_mid_run_is_left_out_of_the_poses(tmp_path) -> None:
+    import json
+
+    import pytest
+
+    pytest.importorskip("cosmos_auto")  # the renderer reads the cameras' default lenses from it
+    from carla_canvas.geometry import Transform
+    from carla_canvas.scene import ActorInfo, ActorState, Scene
+
+    from cosmos_canvas.sim_auto.renderer import Cosmos3Renderer, _Rollout
+
+    renderer = Cosmos3Renderer({"cameras": ["camera_front_wide_120fov"], "record_dir": str(tmp_path)})
+    renderer._recorder.new_rollout()
+    scene = Scene()
+    scene.add_actor(ActorInfo(1, "vehicle.lincoln.mkz"))
+    scene.add_actor(ActorInfo(3, "sensor.camera.rgb", parent_id=1, attributes={"fov": "120.0"}))
+    scene.states = {1: ActorState(Transform((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))),
+                    3: ActorState(Transform((0.3, 0.0, 1.5), (0.0, 0.0, 0.0)))}
+    rollout = _Rollout(t0=0.0, last_time=0.0, ego_id=1)
+    renderer._track(rollout, scene, 0.05)
+    del scene.actors[3], scene.states[3]  # destroyed, as carla_canvas' Scene.apply drops it
+    renderer._track(rollout, scene, 0.10)
+    renderer._recorder.flush()
+    ticks = [json.loads(line) for line in (renderer._recorder.dir / "poses.jsonl").read_text().splitlines()]
+    assert list(ticks[0]["cameras"]) == ["camera_front_wide_120fov"] and ticks[1]["cameras"] == {}
