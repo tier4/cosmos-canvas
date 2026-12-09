@@ -162,13 +162,19 @@ class Poses:
         return None if actor is None else actor["pose"]
 
     def at(self, t: float, kind: str, key: str = "") -> list[float] | None:
-        i = int(np.searchsorted(self.times, t))
-        if i == 0 or i == len(self.ticks):
-            return self._get(self.ticks[min(i, len(self.ticks) - 1)], kind, key)
-        a, b = self.ticks[i - 1], self.ticks[i]
-        pa, pb = self._get(a, kind, key), self._get(b, kind, key)
-        if pa is None or pb is None:
-            return pa or pb
+        """The pose at ``t``, interpolated between the ticks around it; ``None`` where the thing
+        was not there at the tick before (gone, or not there yet)."""
+        i = int(np.searchsorted(self.times, t, side="right"))  # ticks[i - 1] <= t < ticks[i]
+        if i == 0:
+            return self._get(self.ticks[0], kind, key)  # before the first tick: as at it
+        a = self.ticks[i - 1]
+        pa = self._get(a, kind, key)
+        if pa is None or i == len(self.ticks):
+            return pa
+        b = self.ticks[i]
+        pb = self._get(b, kind, key)
+        if pb is None:
+            return pa  # gone at the next tick: where it was until then
         return _lerp_pose(pa, pb, (t - a["t"]) / (b["t"] - a["t"]))
 
     def actors(self) -> dict[str, str]:

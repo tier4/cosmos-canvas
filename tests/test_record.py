@@ -208,3 +208,22 @@ def test_a_rollout_that_cannot_be_set_up_is_skipped_not_written_into_the_last_on
     recorder.poses(0.0, pose)
     assert recorder.dir.name == "rollout_001" and (recorder.dir / "poses.jsonl").exists()
 
+
+def test_an_actor_is_not_placed_at_or_after_the_tick_it_is_gone(tmp_path) -> None:
+    import json
+
+    from cosmos_canvas.sim_auto.record import Poses
+
+    def tick(t, actors):
+        return {"t": t, "ego": {"pose": [0, 0, 0, 0, 0, 0]}, "cameras": {},
+                "actors": {k: {"type_id": "vehicle.x", "pose": [x, 0, 0, 0, 0, 0]} for k, x in actors.items()}}
+
+    path = tmp_path / "poses.jsonl"
+    path.write_text("".join(json.dumps(tick(t, a)) + "\n" for t, a in
+                            [(0.0, {"7": 1.0}), (0.1, {}), (0.2, {"8": 5.0}), (0.3, {"8": 6.0})]))
+    poses = Poses(path)
+    assert poses.at(0.0, "actor", "7") == [1.0, 0, 0, 0, 0, 0]
+    assert poses.at(0.05, "actor", "7") == [1.0, 0, 0, 0, 0, 0]  # there until the tick it is gone
+    assert poses.at(0.1, "actor", "7") is None
+    assert poses.at(0.15, "actor", "8") is None                  # not before the tick it appears
+    assert poses.at(0.2, "actor", "8")[0] == 5.0 and abs(poses.at(0.25, "actor", "8")[0] - 5.5) < 1e-9
