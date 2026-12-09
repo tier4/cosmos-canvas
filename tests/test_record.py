@@ -242,3 +242,11 @@ def test_a_frame_time_finds_the_tick_written_at_it(tmp_path) -> None:
     assert poses.at(2 / 30, "actor", "7") is None            # gone at frame 2's tick
     assert poses.at(2 / 30, "actor", "8")[0] == 5.0          # there from it
 
+
+def test_frames_past_99999_are_found(tmp_path) -> None:
+    from cosmos_canvas.sim_auto.record import recorded_frames
+
+    for name in ("rgb_camera_front_wide_120fov_99999.jpg", "rgb_camera_front_wide_120fov_100000.jpg",
+                 "wsm_camera_front_wide_120fov_100000.jpg", "rgb_camera_front_tele_30fov_00003.jpg"):
+        (tmp_path / name).write_bytes(b"")
+    assert recorded_frames(tmp_path) == (["camera_front_tele_30fov", "camera_front_wide_120fov"], [3, 99999, 100000])

@@ -30,7 +30,6 @@ import argparse
 import json
 import math
 import queue
-import re
 import sys
 import time
 from pathlib import Path
@@ -39,7 +38,7 @@ import numpy as np
 from PIL import Image
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from cosmos_canvas.sim_auto.record import Poses  # noqa: E402  (numpy only: no carla_canvas, no model)
+from cosmos_canvas.sim_auto.record import Poses, recorded_frames  # noqa: E402  (numpy only: no carla_canvas, no model)
 
 
 
@@ -126,8 +125,7 @@ def main() -> None:
 
     meta = json.loads((args.rollout / "meta.json").read_text())
     poses = Poses(args.rollout / "poses.jsonl")
-    pattern = re.compile(r"rgb_(camera_.+)_(\d{5})\.jpg")
-    frames = sorted({int(m.group(2)) for p in args.rollout.glob("rgb_*.jpg") if (m := pattern.fullmatch(p.name))})
+    _, frames = recorded_frames(args.rollout)
     frames = frames[::args.every]
     fps = float(meta.get("fps", 30.0))
     lenses = {key: LensMap(camera) for key, camera in meta["cameras"].items()}

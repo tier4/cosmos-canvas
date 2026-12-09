@@ -36,6 +36,7 @@ import json
 import logging
 import math
 import queue
+import re
 import threading
 from collections.abc import Sequence
 from pathlib import Path
@@ -131,6 +132,14 @@ class Recorder:
                 log.warning("record: %s frames %d-%d not written: %s", kind, frames.start, frames.stop - 1, error)
             finally:
                 self._queue.task_done()
+
+
+def recorded_frames(directory: Path) -> tuple[list[str], list[int]]:
+    """The cameras and the stream frames of a rollout directory's generated images
+    (``rgb_<camera>_<frame>.jpg``; the frame has five digits or more)."""
+    pattern = re.compile(r"rgb_(camera_.+)_(\d+)\.jpg")
+    found = [m for p in Path(directory).glob("rgb_*.jpg") if (m := pattern.fullmatch(p.name))]
+    return sorted({m.group(1) for m in found}), sorted({int(m.group(2)) for m in found})
 
 
 # -- poses and trajectories ---------------------------------------------------------------
@@ -374,7 +383,6 @@ def frame_phase(image: np.ndarray, t: float, phases: Sequence[tuple[float, str]]
 
 def main(argv: Sequence[str] | None = None) -> None:
     import argparse
-    import re
 
     import imageio.v2 as imageio
 
@@ -394,10 +402,7 @@ def main(argv: Sequence[str] | None = None) -> None:
                              "labelled LABEL; repeat for each phase, e.g. --phase 0:warm-up --phase 6.95:policy")
     args = parser.parse_args(argv)
 
-    names = [p.name for p in args.rollout.glob("rgb_*.jpg")]
-    pattern = re.compile(r"rgb_(camera_.+)_(\d{5})\.jpg")
-    cameras = sorted({m.group(1) for n in names if (m := pattern.fullmatch(n))})
-    frames = sorted({int(m.group(2)) for n in names if (m := pattern.fullmatch(n))})
+    cameras, frames = recorded_frames(args.rollout)
     if not frames:
         raise SystemExit(f"no recorded frames in {args.rollout}")
     from PIL import Image
