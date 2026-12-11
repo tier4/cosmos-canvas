@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: Copyright (c) 2026 TIER IV, Inc.
 # SPDX-License-Identifier: Apache-2.0
 
-"""Drive the OmniDreams backend through carla_canvas' renderer interface from a recorded run, without CARLA.
+"""Drive a cosmos-canvas backend through carla_canvas' renderer interface from a recorded run, without CARLA.
 
 A run's road users are replayed tick by tick as carla_canvas snapshots (a
 ``carla_canvas.Scene``), a CARLA camera rides the ego, and every tick asks the
@@ -16,7 +16,9 @@ samples in CARLA's frame (degrees), its blueprint, box size and offset; the ego
 is role ``hero``; role ``parked`` tracks are left out (the renderer takes those
 from ``map_extras``).
 
-Run where the renderer runs (FlashDreams' environment, carla-canvas, roadgen):
+Run where the renderer runs (its backend's environment, with carla-canvas and
+roadgen): FlashDreams' for OmniDreams and Sim-Auto's ``engine: flashdreams``,
+cosmos-framework's for Sim-Auto's ``engine: framework``:
 
     python scripts/replay_tracks.py --tracks run.tracks.json --xodr map.xodr \
         --config omnidreams.yaml --out <dir> [--start 0.15] [--seconds 9.3] \
@@ -121,6 +123,19 @@ def video_rate(renderer, fps: float) -> float:
     return min(float(getattr(renderer, "fps", FRAME_HZ)), fps)
 
 
+def chunk_medians(chunks: list[dict]) -> dict[str, float]:
+    """The median seconds of each part of a chunk the renderer timed (its ``timings``),
+    as ``<part>_s_median``, leaving out the first chunk (it pays for warm-up). The parts
+    are the backend's own: OmniDreams times ``raster`` and ``generate``, Sim-Auto
+    ``controls``, ``encode``, ``generate`` and ``decode``."""
+    parts: dict[str, list[float]] = {}
+    for c in chunks[1:]:
+        for part, seconds in c.items():
+            if part != "chunk":
+                parts.setdefault(part, []).append(float(seconds))
+    return {f"{part}_s_median": round(float(np.median(s)), 3) for part, s in parts.items()}
+
+
 class Mp4:
     def __init__(self, path: Path, w: int, h: int, fps: float = 10.0) -> None:
         self.p = subprocess.Popen(["ffmpeg", "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
@@ -181,11 +196,8 @@ def main() -> int:
                "tick_s_median": float(np.median(per_call)), "tick_s_max": float(per_call.max()),
                "chunks": getattr(renderer, "timings", []), "calls": calls}
     (a.out / "timings.json").write_text(json.dumps(summary, indent=1))
-    gen = [c["generate"] for c in summary["chunks"][1:]] or [0.0]
-    ras = [c["raster"] for c in summary["chunks"][1:]] or [0.0]
     print(json.dumps({"out": str(a.out), "load_world_s": summary["load_world_s"], "ticks": len(calls),
-                      "chunks": len(summary["chunks"]), "generate_s_median": round(float(np.median(gen)), 3),
-                      "raster_s_median": round(float(np.median(ras)), 3)}))
+                      "chunks": len(summary["chunks"]), **chunk_medians(summary["chunks"])}))
     return 0
 
 

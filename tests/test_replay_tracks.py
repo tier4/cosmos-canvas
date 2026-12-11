@@ -83,3 +83,16 @@ def test_the_video_keeps_the_generated_frames_or_every_tick(tmp_path, model_hz, 
                camera=mod.FRONT_CAMERA, write=written.append, frame_hz=frame_hz)
     assert frame_hz == min(model_hz, 20)
     assert len(written) == written_frames
+
+
+def test_the_summary_takes_each_backends_own_timings():
+    """OmniDreams times the raster and the model; Sim-Auto has no raster but times its
+    controls, encoder and decoder. The first chunk (warm-up) is left out."""
+    mod = _load()
+    omnidreams = [{"chunk": k, "raster": 9.0 if k == 0 else 0.04, "generate": 9.0 if k == 0 else 0.3 + k / 100}
+                  for k in range(4)]
+    assert mod.chunk_medians(omnidreams) == {"raster_s_median": 0.04, "generate_s_median": 0.32}
+    sim_auto = [{"chunk": k, "controls": 0.2, "encode": 1.0, "generate": 5.0 + k, "decode": 2.0} for k in range(3)]
+    assert mod.chunk_medians(sim_auto) == {"controls_s_median": 0.2, "encode_s_median": 1.0,
+                                           "generate_s_median": 6.5, "decode_s_median": 2.0}
+    assert mod.chunk_medians([]) == {} and mod.chunk_medians(sim_auto[:1]) == {}
